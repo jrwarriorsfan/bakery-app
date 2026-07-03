@@ -21,7 +21,18 @@ const STATUSES = ["New", "Confirmed", "Baking", "Done"];
 const DEFAULT_SETTINGS = { dailyCapacity: 3, bakerName: "" };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-const blankItemRow = () => ({ uid: uid(), recipe_id: null, item_name: "", quantity: 1, subcategory_id: null, option_id: null, cake_build_id: null, cake_build_summary: null, notes: "" })
+const blankItemRow = () => ({ 
+  uid: uid(), 
+  recipe_id: null, 
+  item_name: "", 
+  quantity: 1, 
+  subcategory_id: null, 
+  option_id: null, 
+  cake_build_id: null, 
+  cake_build_summary: null, 
+  notes: "",
+  photos: [] // staged photos: { preview, file } for new, { preview, id } for existing
+})
 
 // ---- component -----------------------------------------------------------
 export default function SweetSchedule() {
@@ -45,6 +56,7 @@ export default function SweetSchedule() {
   const [cakeBuilds, setCakeBuilds] = useState({})
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState([])
+  const [viewOrderItemPhotos, setViewOrderItemPhotos] = useState({})
 
   const [inspoFile, setInspoFile] = useState(null);
   const [inspoPreview, setInspoPreview] = useState(null);
@@ -212,7 +224,7 @@ export default function SweetSchedule() {
     let inspiration_photo_url = form.inspiration_photo_url || null
     if (inspoFile) {
       const ext = inspoFile.name.split('.').pop()
-      const fileName = `${Date.now()}.${ext}`
+      const fileName = `item-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
       const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, inspoFile)
       if (!uploadError) {
         const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
@@ -237,29 +249,136 @@ export default function SweetSchedule() {
     if (editingId) {
       const { error } = await supabase.from('orders').update(orderPayload).eq('id', editingId)
       if (error) { console.log('order update error:', JSON.stringify(error)); return }
-      // wipe and re-insert items + supplies for simplicity
+
+      // save existing photos before cascade delete wipes them
+      const existingItemIds = validItems.map(r => r.id).filter(Boolean)
+      const { data: existingPhotos } = existingItemIds.length > 0
+        ? await supabase.from('order_item_photos').select('*').in('order_item_id', existingItemIds)
+        : { data: [] }
+
+      // build a map of which photos the user kept (didn't remove) per original item id
+      const keptPhotoIds = {}
+      validItems.forEach(r => {
+        if (r.id) {
+          keptPhotoIds[r.id] = (r.photos || [])
+            .filter(p => p.id)
+            .map(p => p.id)
+        }
+      })
+
       await supabase.from('order_items').delete().eq('order_id', editingId)
       await supabase.from('order_supplies').delete().eq('order_id', editingId)
+
+      // store existing photos temporarily so we can re-insert after new items are created
+      // filter to only ones the user kept
+      const photosToReattach = (existingPhotos || []).filter(p => {
+        const kept = Object.values(keptPhotoIds).flat()
+        return kept.includes(p.id)
+      })
+
+      // now insert new items
+      const { data: reinsertedItems, error: reinsertError } = await supabase
+        .from('order_items')
+        .insert(
+          validItems.map(r => ({
+            order_id: orderId,
+            item_name: r.item_name,
+            quantity: r.quantity || 1,
+            recipe_id: r.recipe_id || null,
+            subcategory_id: r.subcategory_id || null,
+            option_id: r.option_id || null,
+            cake_build_id: r.cake_build_id || null,
+            notes: r.notes || null,
+          }))
+        )
+        .select()
+
+      if (reinsertError) { console.log('reinsert error:', JSON.stringify(reinsertError)); return }
+
+      // re-attach kept photos to their new item IDs
+      for (let i = 0; i < reinsertedItems.length; i++) {
+        const newItem = reinsertedItems[i]
+        const originalRow = validItems[i]
+        const oldItemId = originalRow.id
+
+        // re-insert kept existing photos
+        const keptPhotos = photosToReattach.filter(p => p.order_item_id === oldItemId)
+        for (const p of keptPhotos) {
+          await supabase.from('order_item_photos').insert({
+            order_item_id: newItem.id,
+            photo_url: p.photo_url
+          })
+        }
+
+        // upload new staged photos
+        const newPhotos = (originalRow.photos || []).filter(p => p.file)
+        for (const photo of newPhotos) {
+          const ext = photo.file.name.split('.').pop()
+          const fileName = `item-${newItem.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+          const { error: uploadError } = await supabase.storage
+            .from('order-photos')
+            .upload(fileName, photo.file)
+          if (!uploadError) {
+            const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
+            await supabase.from('order_item_photos').insert({
+              order_item_id: newItem.id,
+              photo_url: data.publicUrl
+            })
+          }
+        }
+      }
+
+      // handle supplies separately since we already deleted them
+      // skip the duplicate insert below for edit case
+      orderId = editingId
     } else {
       const { data, error } = await supabase.from('orders').insert(orderPayload).select().single()
       if (error) { console.log('order insert error:', JSON.stringify(error)); return }
       orderId = data.id
     }
 
-    console.log('saving items count:', validItems.length, validItems.map(r => r.item_name))
-    const { error: itemsError } = await supabase.from('order_items').insert(
-      validItems.map(r => ({
-        order_id: orderId,
-        item_name: r.item_name,
-        quantity: r.quantity || 1,
-        recipe_id: r.recipe_id || null,
-        subcategory_id: r.subcategory_id || null,
-        option_id: r.option_id || null,
-        cake_build_id: r.cake_build_id || null,
-        notes: r.notes || null,
-      }))
-    )
-    if (itemsError) console.log('items insert error:', JSON.stringify(itemsError))
+    if (!editingId) {
+      console.log('saving items count:', validItems.length, validItems.map(r => r.item_name))
+      const { data: insertedItems, error: itemsError } = await supabase
+        .from('order_items')
+        .insert(
+          validItems.map(r => ({
+            order_id: orderId,
+            item_name: r.item_name,
+            quantity: r.quantity || 1,
+            recipe_id: r.recipe_id || null,
+            subcategory_id: r.subcategory_id || null,
+            option_id: r.option_id || null,
+            cake_build_id: r.cake_build_id || null,
+            notes: r.notes || null,
+          }))
+        )
+        .select()
+
+      if (itemsError) { console.log('items insert error:', JSON.stringify(itemsError)); return }
+
+      for (let i = 0; i < insertedItems.length; i++) {
+        const item = insertedItems[i]
+        const originalRow = validItems[i]
+        const newPhotos = (originalRow.photos || []).filter(p => p.file)
+        
+        for (const photo of newPhotos) {
+          const ext = photo.file.name.split('.').pop()
+          const fileName = `item-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+          const { error: uploadError } = await supabase.storage
+            .from('order-photos')
+            .upload(fileName, photo.file)
+          
+          if (!uploadError) {
+            const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
+            await supabase.from('order_item_photos').insert({
+              order_item_id: item.id,
+              photo_url: data.publicUrl
+            })
+          }
+        }
+      }
+    }
 
     const validSupplies = supplyRows.filter(s => s.supply_name.trim())
     if (validSupplies.length > 0) {
@@ -293,9 +412,28 @@ export default function SweetSchedule() {
       price: o.price || "",
       inspiration_photo_url: o.inspiration_photo_url,
     })
+    const itemIds = o.items.map(it => it.id).filter(Boolean)
+    const { data: photoData } = itemIds.length > 0
+      ? await supabase.from('order_item_photos').select('*').in('order_item_id', itemIds)
+      : { data: [] }
+
     setItemRows(
       o.items.length > 0
-        ? o.items.map(it => ({ uid: uid(), recipe_id: it.recipe_id, item_name: it.item_name, quantity: it.quantity, subcategory_id: it.subcategory_id, option_id: it.option_id, cake_build_id: it.cake_build_id, cake_build_summary: it.cake_build_id ? '🎂 Custom cake design' : null, notes: it.notes || "" }))
+        ? o.items.map(it => ({
+            uid: uid(),
+            id: it.id,
+            recipe_id: it.recipe_id,
+            item_name: it.item_name,
+            quantity: it.quantity,
+            subcategory_id: it.subcategory_id,
+            option_id: it.option_id,
+            cake_build_id: it.cake_build_id,
+            cake_build_summary: it.cake_build_id ? '🎂 Custom cake design' : null,
+            notes: it.notes || "",
+            photos: (photoData || [])
+              .filter(p => p.order_item_id === it.id)
+              .map(p => ({ preview: p.photo_url, id: p.id }))
+          }))
         : [blankItemRow()]
     )
     const { data } = await supabase.from('order_supplies').select('*').eq('order_id', o.id)
@@ -680,6 +818,21 @@ export default function SweetSchedule() {
                         {(sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
                         {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
 
+                        {/* item photo strip */}
+                        {viewOrderItemPhotos[it.id] && viewOrderItemPhotos[it.id].length > 0 && (
+                          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginTop: 8, paddingBottom: 4 }}>
+                            {viewOrderItemPhotos[it.id].map(p => (
+                              <img
+                                key={p.id}
+                                src={p.photo_url}
+                                alt="inspiration"
+                                onClick={() => setViewPhoto(p.photo_url)}
+                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid #E7D9C5', flexShrink: 0 }}
+                              />
+                            ))}
+                          </div>
+                        )}
+
                         {build && (
                           <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--terra)', marginBottom: 6 }}>🎂 Custom cake design</div>
@@ -923,6 +1076,52 @@ export default function SweetSchedule() {
                     style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 13, border: '1px solid var(--line)', borderRadius: 9, padding: '7px 10px', outline: 'none', marginTop: 8 }}
                   />
 
+                  {/* photo strip */}
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 6 }}>Inspiration Photos</div>
+                    {row.photos && row.photos.length > 0 && (
+                      <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 8, paddingBottom: 4 }}>
+                        {row.photos.map((photo, photoIndex) => (
+                          <div key={photoIndex} style={{ position: 'relative', flexShrink: 0 }}>
+                            <img
+                              src={photo.preview}
+                              alt="inspiration"
+                              onClick={() => setViewPhoto(photo.preview)}
+                              style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid #E7D9C5' }}
+                            />
+                            <button
+                              onClick={() => {
+                                setItemRows(prev => prev.map(r => r.uid === row.uid
+                                  ? { ...r, photos: r.photos.filter((_, idx) => idx !== photoIndex) }
+                                  : r
+                                ))
+                              }}
+                              style={{ position: 'absolute', top: -6, right: -6, background: '#B5394F', color: '#fff', border: 'none', borderRadius: 50, width: 18, height: 18, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
+                            >✕</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: '#7A6452', cursor: 'pointer' }}>
+                      📷 Add photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={e => {
+                          const file = e.target.files[0]
+                          if (!file) return
+                          const preview = URL.createObjectURL(file)
+                          setItemRows(prev => prev.map(r => r.uid === row.uid
+                            ? { ...r, photos: [...(r.photos || []), { preview, file }] }
+                            : r
+                          ))
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                  </div>
+
                   {(() => {
                     const recipe = recipes.find(r => r.id === row.recipe_id)
                     if (!recipe?.category_id) return null
@@ -1095,7 +1294,27 @@ export default function SweetSchedule() {
                       className={`ss-order ${o.status === "Done" ? "done" : ""}`}
                       key={o.id}
                       style={{ animation: 'popIn 0.25s ease forwards', cursor: 'pointer' }}
-                      onClick={() => selectMode ? toggleSelect(o.id) : (() => { setViewOrder(o); loadOrderSupplies(o.id); loadCakeBuilds(o) })()}
+                      onClick={() => {
+                        setViewOrder(o)
+                        loadOrderSupplies(o.id)
+                        loadCakeBuilds(o)
+                        // fetch item photos
+                        const itemIds = o.items.map(it => it.id).filter(Boolean)
+                        if (itemIds.length > 0) {
+                          supabase.from('order_item_photos').select('*').in('order_item_id', itemIds).then(({ data }) => {
+                            if (data) {
+                              const grouped = {}
+                              data.forEach(p => {
+                                if (!grouped[p.order_item_id]) grouped[p.order_item_id] = []
+                                grouped[p.order_item_id].push(p)
+                              })
+                              setViewOrderItemPhotos(grouped)
+                            }
+                          })
+                        } else {
+                          setViewOrderItemPhotos({})
+                        }
+                      }}
                     >
                       {selectMode && (
                         <input
