@@ -33,6 +33,30 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
   const [loading, setLoading] = useState(true)
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
+  const [customColors, setCustomColors] = useState([])
+  const [showColorPicker, setShowColorPicker] = useState(false)
+  const [pendingColor, setPendingColor] = useState('#ffffff')
+
+  useEffect(() => {
+    supabase.from('settings').select('custom_colors').limit(1).single().then(({ data }) => {
+      if (data?.custom_colors) {
+        setCustomColors(JSON.parse(data.custom_colors))
+      }
+    })
+  }, [])
+
+  const saveCustomColor = async (hex) => {
+    const updated = [...customColors, { hex, name: 'Custom' }]
+    setCustomColors(updated)
+    await supabase.from('settings').update({ custom_colors: JSON.stringify(updated) }).eq('user_id', (await supabase.auth.getUser()).data.user.id)
+    setShowColorPicker(false)
+  }
+
+  const removeCustomColor = async (hex) => {
+    const updated = customColors.filter(c => c.hex !== hex)
+    setCustomColors(updated)
+    await supabase.from('settings').update({ custom_colors: JSON.stringify(updated) }).eq('user_id', (await supabase.auth.getUser()).data.user.id)
+  }
 
   useEffect(() => { loadTemplates() }, [])
 
@@ -252,7 +276,8 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
                     />
                     <div>
                       <div style={{ fontSize: 11, color: '#7A6452', marginBottom: 6 }}>Color</div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {/* preset swatches */}
                         {COLORS.map(c => (
                           <div
                             key={c.hex}
@@ -262,6 +287,42 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
                             onClick={() => updateTier(tier.tempId, { color: c.hex })}
                           />
                         ))}
+
+                        {/* custom color swatches */}
+                        {customColors.map(c => (
+                          <div key={c.hex} style={{ position: 'relative' }}>
+                            <div
+                              className={`cb-color-swatch ${tier.color === c.hex ? 'selected' : ''}`}
+                              style={{ background: c.hex }}
+                              title="Custom color"
+                              onClick={() => updateTier(tier.tempId, { color: c.hex })}
+                            />
+                            <button
+                              onClick={() => removeCustomColor(c.hex)}
+                              style={{ position: 'absolute', top: -6, right: -6, background: '#B5394F', color: '#fff', border: 'none', borderRadius: 50, width: 14, height: 14, fontSize: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, padding: 0 }}
+                            >✕</button>
+                          </div>
+                        ))}
+
+                        {/* add custom color button */}
+                        {showColorPicker ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="color"
+                              value={pendingColor}
+                              onChange={e => setPendingColor(e.target.value)}
+                              style={{ width: 28, height: 28, borderRadius: '50%', border: '2px solid #E7D9C5', cursor: 'pointer', padding: 0 }}
+                            />
+                            <button onClick={() => saveCustomColor(pendingColor)} style={{ background: 'var(--sage)', color: '#fff', border: 'none', borderRadius: 9, padding: '4px 10px', fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>Save</button>
+                            <button onClick={() => setShowColorPicker(false)} style={{ background: 'transparent', border: 'none', color: '#7A6452', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => setShowColorPicker(true)}
+                            style={{ width: 28, height: 28, borderRadius: '50%', border: '2px dashed #D9CCB8', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#8A7A65', fontSize: 16, flexShrink: 0 }}
+                            title="Add custom color"
+                          >+</div>
+                        )}
                       </div>
                     </div>
                     {tiers.length > 1 && (
