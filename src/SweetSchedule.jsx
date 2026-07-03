@@ -1080,26 +1080,28 @@ export default function SweetSchedule() {
                   <div style={{ marginTop: 10 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 6 }}>Inspiration Photos</div>
                     {row.photos && row.photos.length > 0 && (
-                      <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 8, paddingBottom: 4 }}>
-                        {row.photos.map((photo, photoIndex) => (
-                          <div key={photoIndex} style={{ position: 'relative', flexShrink: 0 }}>
-                            <img
-                              src={photo.preview}
-                              alt="inspiration"
-                              onClick={() => setViewPhoto(photo.preview)}
-                              style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid #E7D9C5' }}
-                            />
-                            <button
-                              onClick={() => {
-                                setItemRows(prev => prev.map(r => r.uid === row.uid
-                                  ? { ...r, photos: r.photos.filter((_, idx) => idx !== photoIndex) }
-                                  : r
-                                ))
-                              }}
-                              style={{ position: 'absolute', top: -6, right: -6, background: '#B5394F', color: '#fff', border: 'none', borderRadius: 50, width: 18, height: 18, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
-                            >✕</button>
-                          </div>
-                        ))}
+                      <div style={{ overflowX: 'auto', overflowY: 'visible', marginBottom: 8, paddingBottom: 4, paddingTop: 8 }}>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          {row.photos.map((photo, photoIndex) => (
+                            <div key={photoIndex} style={{ position: 'relative', flexShrink: 0, padding: 6 }}>
+                              <img
+                                src={photo.preview}
+                                alt="inspiration"
+                                onClick={() => setViewPhoto(photo.preview)}
+                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid #E7D9C5' }}
+                              />
+                              <button
+                                onClick={() => {
+                                  setItemRows(prev => prev.map(r => r.uid === row.uid
+                                    ? { ...r, photos: r.photos.filter((_, idx) => idx !== photoIndex) }
+                                    : r
+                                  ))
+                                }}
+                                style={{ position: 'absolute', top: -6, right: -6, background: '#B5394F', color: '#fff', border: 'none', borderRadius: 50, width: 18, height: 18, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
+                              >✕</button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: '#7A6452', cursor: 'pointer' }}>
