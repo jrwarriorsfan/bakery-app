@@ -246,7 +246,8 @@ export default function SweetSchedule() {
       orderId = data.id
     }
 
-    await supabase.from('order_items').insert(
+    console.log('saving items count:', validItems.length, validItems.map(r => r.item_name))
+    const { error: itemsError } = await supabase.from('order_items').insert(
       validItems.map(r => ({
         order_id: orderId,
         item_name: r.item_name,
@@ -258,6 +259,7 @@ export default function SweetSchedule() {
         notes: r.notes || null,
       }))
     )
+    if (itemsError) console.log('items insert error:', JSON.stringify(itemsError))
 
     const validSupplies = supplyRows.filter(s => s.supply_name.trim())
     if (validSupplies.length > 0) {
@@ -873,7 +875,7 @@ export default function SweetSchedule() {
 
             <div className="ss-field full">
               <label>Items in this order</label>
-              {itemRows.map(row => (
+              {itemRows.map((row, index) => (
                 <div key={row.uid} style={{ border: '1px solid var(--line)', borderRadius: 11, padding: 10, marginBottom: 8 }}>
                   <div className="ss-item-row" style={{ marginBottom: subcategories.some(s => s.category_id === recipes.find(r => r.id === row.recipe_id)?.category_id) ? 8 : 0 }}>
                     <select
@@ -889,11 +891,20 @@ export default function SweetSchedule() {
                         <option key={r.id} value={r.id}>{r.name}</option>
                       ))}
                     </select>
+                    
                     <input
                       className="item-name"
                       value={row.item_name}
-                      onChange={e => updateItemRow(row.uid, { item_name: e.target.value })}
-                      placeholder="2-tier vanilla cake"
+                      onChange={e => {
+                        const val = e.target.value
+                        setItemRows(prev => prev.map(r => r.uid === row.uid ? { ...r, item_name: val } : r))
+                      }}
+                      placeholder="Chocolate chip cookies"
+                      style={{
+                        fontFamily: 'inherit', fontSize: 14,
+                        border: `1px solid ${!row.item_name.trim() && index > 0 ? '#B5394F' : '#E7D9C5'}`,
+                        borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box'
+                      }}
                     />
                     <input
                       className="item-qty"
@@ -960,7 +971,12 @@ export default function SweetSchedule() {
                   </div>
                 </div>
               ))}
-              <button className="ss-add-row" type="button" onClick={addItemRow}>+ Add another item</button>
+              <button
+                onClick={addItemRow}
+                disabled={itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim()}
+                style={{ background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, color: itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim() ? '#D9CCB8' : '#7A6452', cursor: itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim() ? 'not-allowed' : 'pointer', marginTop: 4 }}>
+                + Add item
+              </button>
             </div>
 
             <div className="ss-field">
