@@ -66,6 +66,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [showProjectPicker, setShowProjectPicker] = useState(false)
   const [allProjects, setAllProjects] = useState([])
   const [projectSearchTerm, setProjectSearchTerm] = useState('')
+  const [showCalendar, setShowCalendar] = useState(false)
+  const [calendarMonth, setCalendarMonth] = useState(new Date())
+  const [calendarSelectedDay, setCalendarSelectedDay] = useState(null)
 
   const [inspoFile, setInspoFile] = useState(null);
   const [inspoPreview, setInspoPreview] = useState(null);
@@ -316,6 +319,30 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setPortfolioProjectName('')
     setToast('Added to portfolio!')
     setTimeout(() => setToast(''), 2500)
+  }
+
+  // ---- calendar building ----
+  const getCalendarDays = (monthDate) => {
+    const year = monthDate.getFullYear()
+    const month = monthDate.getMonth()
+    const firstDay = new Date(year, month, 1)
+    const lastDay = new Date(year, month + 1, 0)
+    const startWeekday = firstDay.getDay()
+    const daysInMonth = lastDay.getDate()
+
+    const days = []
+    // leading blanks
+    for (let i = 0; i < startWeekday; i++) days.push(null)
+    // actual days
+    for (let d = 1; d <= daysInMonth; d++) {
+      days.push(new Date(year, month, d))
+    }
+    return days
+  }
+
+  const ordersByDate = (date) => {
+    const dateStr = date.toISOString().split('T')[0]
+    return orders.filter(o => o.dueDate === dateStr)
   }
 
   // ---- submit (create or update order + items + supplies) ----
@@ -991,6 +1018,96 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         )}
 
+        {showCalendar && (
+          <div onClick={() => { setShowCalendar(false); setCalendarSelectedDay(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto' }}>
+              
+              {/* header with month nav */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                <button
+                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}
+                  style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
+                >‹</button>
+                <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 28, color: 'var(--ink)' }}>
+                  {calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                </div>
+                <button
+                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}
+                  style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
+                >›</button>
+              </div>
+
+              {/* weekday labels */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 6 }}>
+                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                  <div key={i} style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ink-soft)' }}>{d}</div>
+                ))}
+              </div>
+
+              {/* calendar grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                {getCalendarDays(calendarMonth).map((day, i) => {
+                  if (!day) return <div key={i} />
+                  const dayOrders = ordersByDate(day)
+                  const count = dayOrders.length
+                  const isToday = day.toDateString() === new Date().toDateString()
+                  
+                  // heatmap intensity based on count
+                  let bg = 'transparent'
+                  if (count === 1) bg = 'rgba(193, 122, 90, 0.15)'
+                  else if (count === 2) bg = 'rgba(193, 122, 90, 0.35)'
+                  else if (count >= 3) bg = 'rgba(193, 122, 90, 0.6)'
+
+                  return (
+                    <div
+                      key={i}
+                      onClick={() => count > 0 && setCalendarSelectedDay(day)}
+                      style={{
+                        aspectRatio: '1',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 10,
+                        background: bg,
+                        border: isToday ? '2px solid var(--terracotta)' : '1px solid transparent',
+                        cursor: count > 0 ? 'pointer' : 'default',
+                        position: 'relative',
+                      }}
+                    >
+                      <div style={{ fontSize: 13, fontWeight: isToday ? 700 : 500, color: 'var(--ink)' }}>{day.getDate()}</div>
+                      {count > 0 && (
+                        <div style={{ fontSize: 10, fontWeight: 700, color: count >= 3 ? '#fff' : 'var(--terracotta)' }}>{count}</div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* selected day popup */}
+              {calendarSelectedDay && (
+                <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 22, color: 'var(--ink)' }}>
+                      {calendarSelectedDay.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
+                    </div>
+                    <button onClick={() => setCalendarSelectedDay(null)} style={{ background: 'transparent', border: 'none', fontSize: 16, cursor: 'pointer', color: '#7A6452' }}>✕</button>
+                  </div>
+                  {ordersByDate(calendarSelectedDay).map(o => (
+                    <div
+                      key={o.id}
+                      onClick={() => { setViewOrder(o); loadOrderSupplies(o.id); loadCakeBuilds(o); setShowCalendar(false); setCalendarSelectedDay(null) }}
+                      style={{ padding: '10px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>{o.customer || '—'}</div>
+                      <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{itemSummary(o) || '—'}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         {viewOrder && (
           <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
@@ -1125,6 +1242,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             </h1>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
+            <button className="ss-gear" onClick={() => setShowCalendar(true)}>Calendar</button>
             <button className="ss-gear" onClick={() => { setSelectMode(s => !s); setSelectedIds([]) }}>
               {selectMode ? 'Cancel' : 'Select'}
             </button>
