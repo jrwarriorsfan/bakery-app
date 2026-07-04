@@ -35,7 +35,7 @@ const blankItemRow = () => ({
 })
 
 // ---- component -----------------------------------------------------------
-export default function SweetSchedule() {
+export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [orders, setOrders] = useState([]); // each order has .items: []
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -57,6 +57,11 @@ export default function SweetSchedule() {
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState([])
   const [viewOrderItemPhotos, setViewOrderItemPhotos] = useState({})
+  const [showPortfolioPrompt, setShowPortfolioPrompt] = useState(false)
+  const [portfolioOrder, setPortfolioOrder] = useState(null)
+  const [portfolioPhoto, setPortfolioPhoto] = useState(null)
+  const [portfolioPhotoPreview, setPortfolioPhotoPreview] = useState(null)
+  const [portfolioProjectName, setPortfolioProjectName] = useState('')
 
   const [inspoFile, setInspoFile] = useState(null);
   const [inspoPreview, setInspoPreview] = useState(null);
@@ -146,6 +151,18 @@ export default function SweetSchedule() {
     })()
   }, [])
 
+  useEffect(() => {
+    if (pendingOrderView && orders.length > 0) {
+      const order = orders.find(o => o.id === pendingOrderView)
+      if (order) {
+        setViewOrder(order)
+        loadOrderSupplies(order.id)
+        loadCakeBuilds(order)
+        onOrderViewed()
+      }
+    }
+  }, [pendingOrderView, orders])
+
   // ---- capacity helpers (count orders, not items) ----
   const activeCountForDate = (date, excludeId = null) =>
     orders.filter((o) => o.dueDate === date && o.status !== "Done" && o.id !== excludeId).length;
@@ -209,11 +226,51 @@ export default function SweetSchedule() {
     const { error } = await supabase.from('orders').update({ status: 'Done' }).in('id', selectedIds)
     if (!error) {
       setOrders(prev => prev.map(o => selectedIds.includes(o.id) ? { ...o, status: 'Done' } : o))
+      // prompt for the first completed order
+      const firstOrder = orders.find(o => selectedIds.includes(o.id))
+      if (firstOrder) {
+        setPortfolioOrder(firstOrder)
+        setPortfolioProjectName(firstOrder.customer || '')
+        setShowPortfolioPrompt(true)
+      }
       setSelectedIds([])
       setSelectMode(false)
       setToast(`${selectedIds.length} order${selectedIds.length > 1 ? 's' : ''} marked done!`)
       setTimeout(() => setToast(''), 2500)
     }
+  }
+
+  const savePortfolioProject = async () => {
+    if (!portfolioOrder) return
+    let photo_url = null
+
+    if (portfolioPhoto) {
+      const ext = portfolioPhoto.name.split('.').pop()
+      const fileName = `project-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+      const { error: uploadError } = await supabase.storage
+        .from('project-photos')
+        .upload(fileName, portfolioPhoto)
+      if (!uploadError) {
+        const { data } = supabase.storage.from('project-photos').getPublicUrl(fileName)
+        photo_url = data.publicUrl
+      }
+    }
+
+    await supabase.from('projects').insert({
+      item_name: portfolioProjectName,
+      customer_name: portfolioOrder.customer || '',
+      project_date: portfolioOrder.due_date || new Date().toISOString().split('T')[0],
+      photo_url,
+      order_id: portfolioOrder.id,
+    })
+
+    setShowPortfolioPrompt(false)
+    setPortfolioOrder(null)
+    setPortfolioPhoto(null)
+    setPortfolioPhotoPreview(null)
+    setPortfolioProjectName('')
+    setToast('Added to portfolio!')
+    setTimeout(() => setToast(''), 2500)
   }
 
   // ---- submit (create or update order + items + supplies) ----
@@ -461,9 +518,15 @@ export default function SweetSchedule() {
 
   const cycleStatus = async (id) => {
     const order = orders.find(o => o.id === id)
-    const nextStatus = STATUSES[(STATUSES.indexOf(order.status) + 1) % STATUSES.length]
-    const { error } = await supabase.from('orders').update({ status: nextStatus }).eq('id', id)
-    if (!error) setOrders(prev => prev.map(o => o.id === id ? { ...o, status: nextStatus } : o))
+    const cycle = ['New', 'Confirmed', 'Baking', 'Done']
+    const next = cycle[(cycle.indexOf(order.status) + 1) % cycle.length]
+    await supabase.from('orders').update({ status: next }).eq('id', id)
+    setOrders(prev => prev.map(o => o.id === id ? { ...o, status: next } : o))
+    if (next === 'Done') {
+      setPortfolioOrder(order)
+      setPortfolioProjectName(order.customer || '')
+      setShowPortfolioPrompt(true)
+    }
   }
 
   const duplicateOrder = async (order) => {
@@ -787,6 +850,60 @@ export default function SweetSchedule() {
             <button onClick={markSelectedDone} style={{ background: '#6F8C57', color: '#fff', border: 'none', borderRadius: 50, padding: '8px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
               Mark Done
             </button>
+          </div>
+        )}
+
+        {showPortfolioPrompt && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div style={{ background: '#FFFDF8', borderRadius: 20, padding: 24, width: '100%', maxWidth: 480 }}>
+              <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 28, color: 'var(--ink)', marginBottom: 4 }}>Add to Portfolio?</div>
+              <p style={{ fontFamily: 'Pacifico, cursive', fontSize: 13, color: 'var(--ink-soft)', margin: '0 0 18px' }}>save this finished cake to your projects</p>
+
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', display: 'block', marginBottom: 6 }}>Project name</label>
+                <input
+                  value={portfolioProjectName}
+                  onChange={e => setPortfolioProjectName(e.target.value)}
+                  style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: 18 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', display: 'block', marginBottom: 6 }}>Finished photo (optional)</label>
+                {portfolioPhotoPreview && (
+                  <img src={portfolioPhotoPreview} alt="preview" style={{ width: '100%', maxHeight: 160, objectFit: 'cover', borderRadius: 12, marginBottom: 8 }} />
+                )}
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: '#7A6452', cursor: 'pointer' }}>
+                  📷 {portfolioPhotoPreview ? 'Change photo' : 'Add photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={e => {
+                      const file = e.target.files[0]
+                      if (!file) return
+                      setPortfolioPhoto(file)
+                      setPortfolioPhotoPreview(URL.createObjectURL(file))
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  onClick={savePortfolioProject}
+                  style={{ flex: 1, background: 'var(--terracotta)', color: '#fff', border: 'none', borderRadius: 11, padding: '12px 18px', fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 20, cursor: 'pointer' }}
+                >
+                  Add to Portfolio
+                </button>
+                <button
+                  onClick={() => { setShowPortfolioPrompt(false); setPortfolioOrder(null); setPortfolioPhoto(null); setPortfolioPhotoPreview(null); setPortfolioProjectName('') }}
+                  style={{ background: 'transparent', border: '1px solid var(--line)', borderRadius: 11, padding: '12px 18px', fontFamily: 'inherit', fontWeight: 600, fontSize: 14, cursor: 'pointer', color: 'var(--ink-soft)' }}
+                >
+                  Skip
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

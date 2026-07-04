@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { supabase } from './supabase'
 import IconProjects from './assets/icons/IconProjects.jsx'
 
-export default function Projects() {
+export default function Projects({ onViewOrder }) {
   const [projects, setProjects] = useState([])
   const [selected, setSelected] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -13,6 +13,7 @@ export default function Projects() {
   const [photoPreview, setPhotoPreview] = useState(null)
   const [editing, setEditing] = useState(false)
   const [editForm, setEditForm] = useState({ item_name: '', customer_name: '', project_date: '', notes: '' })
+  const [linkedOrder, setLinkedOrder] = useState(null)
   const fileRef = useRef()
 
   useEffect(() => {
@@ -111,6 +112,8 @@ export default function Projects() {
     return new Date(date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   }
 
+  const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+  
   return (
     <div style={{ fontFamily: 'Hanken Grotesk, sans-serif', padding: '22px 16px 60px', maxWidth: 760, margin: '0 auto' }}>
       <style>{`
@@ -198,7 +201,30 @@ export default function Projects() {
       ) : (
         <div className="photo-grid">
           {projects.map(p => (
-            <div key={p.id} className="photo-card" onClick={() => setSelected(p)}>
+            <div key={p.id} className="photo-card" 
+              onClick={async () => {
+                setSelected(p)
+                if (p.order_id) {
+                  const { data: orderData } = await supabase
+                    .from('orders')
+                    .select('*')
+                    .eq('id', p.order_id)
+                    .single()
+                  
+                  if (orderData) {
+                    const { data: itemsData } = await supabase
+                      .from('order_items')
+                      .select('*')
+                      .eq('order_id', p.order_id)
+                    
+                    setLinkedOrder({ ...orderData, order_items: itemsData || [] })
+                  } else {
+                    setLinkedOrder(null)
+                  }
+                } else {
+                  setLinkedOrder(null)
+                }
+              }}>
               {p.photo_url
                 ? <img src={p.photo_url} alt={p.item_name} />
                 : <div className="no-photo">🎂</div>
@@ -211,67 +237,85 @@ export default function Projects() {
         </div>
       )}
 
-            {selected && (
-              <div onClick={() => { setSelected(null); setEditing(false) }} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(51,36,26,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-                <div className="modal" onClick={e => e.stopPropagation()}>
-                  {selected.photo_url && <img src={selected.photo_url} alt={selected.item_name} />}
-                  <div className="modal-details">
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
-                        <div style={{ fontFamily: 'Fraunces, serif', fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>{selected.item_name}</div>
-                        <button onClick={() => { setSelected(null); setEditing(false) }} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: '#7A6452', padding: '0 0 0 12px', flexShrink: 0 }}>✕</button>
-                      </div>
-                      {selected.customer_name && <div style={{ fontSize: 14, color: '#7A6452', marginBottom: 4 }}>For {selected.customer_name}</div>}
-                      {selected.project_date && <div style={{ fontSize: 13, color: '#7A6452', marginBottom: 14 }}>{fmt(selected.project_date)}</div>}
-
-                      {editing ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
-                          {[
-                            { label: 'What was it', key: 'item_name', placeholder: '3-tier wedding cake' },
-                            { label: 'Customer', key: 'customer_name', placeholder: 'Maria' },
-                            { label: 'Notes', key: 'notes', placeholder: 'vanilla buttercream...' },
-                          ].map(f => (
-                            <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                              <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452' }}>{f.label}</label>
-                              <input value={editForm[f.key]} onChange={e => setEditForm({ ...editForm, [f.key]: e.target.value })} placeholder={f.placeholder} style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid #E7D9C5', borderRadius: 9, padding: '8px 10px', outline: 'none' }} />
-                            </div>
-                          ))}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452' }}>Date</label>
-                            <input type="date" value={editForm.project_date} onChange={e => setEditForm({ ...editForm, project_date: e.target.value })} style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid #E7D9C5', borderRadius: 9, padding: '8px 10px', outline: 'none' }} />
-                          </div>
-                          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                            <button onClick={saveEdit} style={{ background: '#C8643C', color: '#fff', border: 'none', borderRadius: 11, padding: '10px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Save</button>
-                            <button onClick={() => setEditing(false)} style={{ background: 'transparent', border: '1px solid #E7D9C5', borderRadius: 11, padding: '10px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer', color: '#7A6452' }}>Cancel</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          {selected.notes && <div style={{ fontSize: 14, color: '#7A6452', fontStyle: 'italic', lineHeight: 1.6, marginTop: 8, padding: '12px', background: '#FBF4E9', borderRadius: 10 }}>{selected.notes}</div>}
-                        </>
-                      )}
-                    </div>
-
-                    {!editing && (
-                      <div style={{ display: 'flex', gap: 8, marginTop: 24 }}>
-                        <button
-                          onClick={() => { setEditing(true); setEditForm({ item_name: selected.item_name, customer_name: selected.customer_name || '', project_date: selected.project_date || '', notes: selected.notes || '' }) }}
-                          style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', color: '#33241A', borderRadius: 11, padding: '9px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => deleteProject(selected.id, selected.photo_url)}
-                          style={{ background: 'transparent', border: '1px solid #EBC6CB', color: '#B5394F', borderRadius: 11, padding: '9px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </div>
+      {selected && (
+        <div onClick={() => { setSelected(null); setEditing(false); setLinkedOrder(null) }} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(51,36,26,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            {selected.photo_url && <img src={selected.photo_url} alt={selected.item_name} />}
+            <div className="modal-details">
+              <div>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <div style={{ fontFamily: 'Fraunces, serif', fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>{selected.item_name}</div>
+                  <button onClick={() => { setSelected(null); setEditing(false); setLinkedOrder(null) }} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: '#7A6452', padding: '0 0 0 12px', flexShrink: 0 }}>✕</button>
                 </div>
+                {selected.customer_name && <div style={{ fontSize: 14, color: '#7A6452', marginBottom: 4 }}>For {selected.customer_name}</div>}
+                {selected.project_date && <div style={{ fontSize: 13, color: '#7A6452', marginBottom: 14 }}>{fmt(selected.project_date)}</div>}
+
+                {linkedOrder && (
+                  <div style={{ marginBottom: 14, padding: '12px 14px', background: 'var(--paper)', borderRadius: 12, border: '1px solid var(--line)' }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--ink-soft)', marginBottom: 6 }}>Linked Order</div>
+                    <div style={{ fontSize: 14, color: 'var(--ink)', marginBottom: 4 }}>
+                      {linkedOrder.order_items?.map(it => `${it.quantity}× ${it.item_name}`).join(', ')}
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 10 }}>
+                      {linkedOrder.customer_name} · {fmtDate(linkedOrder.due_date)}
+                    </div>
+                    <button
+                      onClick={() => onViewOrder && onViewOrder(linkedOrder.id)}
+                      style={{ background: 'var(--terracotta)', color: '#fff', border: 'none', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                    >
+                      View Order
+                    </button>
+                  </div>
+                )}
+
+                {editing ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+                    {[
+                      { label: 'What was it', key: 'item_name', placeholder: '3-tier wedding cake' },
+                      { label: 'Customer', key: 'customer_name', placeholder: 'Maria' },
+                      { label: 'Notes', key: 'notes', placeholder: 'vanilla buttercream...' },
+                    ].map(f => (
+                      <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452' }}>{f.label}</label>
+                        <input value={editForm[f.key]} onChange={e => setEditForm({ ...editForm, [f.key]: e.target.value })} placeholder={f.placeholder} style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid #E7D9C5', borderRadius: 9, padding: '8px 10px', outline: 'none' }} />
+                      </div>
+                    ))}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452' }}>Date</label>
+                      <input type="date" value={editForm.project_date} onChange={e => setEditForm({ ...editForm, project_date: e.target.value })} style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid #E7D9C5', borderRadius: 9, padding: '8px 10px', outline: 'none' }} />
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                      <button onClick={saveEdit} style={{ background: '#C8643C', color: '#fff', border: 'none', borderRadius: 11, padding: '10px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Save</button>
+                      <button onClick={() => setEditing(false)} style={{ background: 'transparent', border: '1px solid #E7D9C5', borderRadius: 11, padding: '10px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer', color: '#7A6452' }}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {selected.notes && <div style={{ fontSize: 14, color: '#7A6452', fontStyle: 'italic', lineHeight: 1.6, marginTop: 8, padding: '12px', background: '#FBF4E9', borderRadius: 10 }}>{selected.notes}</div>}
+                  </>
+                )}
               </div>
-            )}
+
+              {!editing && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 24 }}>
+                  <button
+                    onClick={() => { setEditing(true); setEditForm({ item_name: selected.item_name, customer_name: selected.customer_name || '', project_date: selected.project_date || '', notes: selected.notes || '' }) }}
+                    style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', color: '#33241A', borderRadius: 11, padding: '9px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => deleteProject(selected.id, selected.photo_url)}
+                    style={{ background: 'transparent', border: '1px solid #EBC6CB', color: '#B5394F', borderRadius: 11, padding: '9px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
