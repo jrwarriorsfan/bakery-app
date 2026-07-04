@@ -62,6 +62,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [portfolioPhoto, setPortfolioPhoto] = useState(null)
   const [portfolioPhotoPreview, setPortfolioPhotoPreview] = useState(null)
   const [portfolioProjectName, setPortfolioProjectName] = useState('')
+  const [viewOrderProject, setViewOrderProject] = useState(null)
+  const [showProjectPicker, setShowProjectPicker] = useState(false)
+  const [allProjects, setAllProjects] = useState([])
+  const [projectSearchTerm, setProjectSearchTerm] = useState('')
 
   const [inspoFile, setInspoFile] = useState(null);
   const [inspoPreview, setInspoPreview] = useState(null);
@@ -194,6 +198,27 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     if (data) setOrderSupplies(data)
   }
 
+  const loadAllProjects = async () => {
+    const { data } = await supabase.from('projects').select('*').order('project_date', { ascending: false })
+    setAllProjects(data || [])
+  }
+
+  const linkProjectToOrder = async (projectId) => {
+    await supabase.from('projects').update({ order_id: viewOrder.id }).eq('id', projectId)
+    const linked = allProjects.find(p => p.id === projectId)
+    setViewOrderProject(linked)
+    setShowProjectPicker(false)
+    setToast('Project linked!')
+    setTimeout(() => setToast(''), 2000)
+  }
+
+  const unlinkProject = async () => {
+    await supabase.from('projects').update({ order_id: null }).eq('id', viewOrderProject.id)
+    setViewOrderProject(null)
+    setToast('Project unlinked')
+    setTimeout(() => setToast(''), 2000)
+  }
+
   const loadCakeBuilds = async (order) => {
     const buildIds = order.items.map(it => it.cake_build_id).filter(Boolean)
     if (buildIds.length === 0) { setCakeBuilds({}); return }
@@ -256,6 +281,26 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       }
     }
 
+    const loadAllProjects = async () => {
+      const { data } = await supabase.from('projects').select('*').order('project_date', { ascending: false })
+      setAllProjects(data || [])
+    }
+
+    const linkProjectToOrder = async (projectId) => {
+      await supabase.from('projects').update({ order_id: viewOrder.id }).eq('id', projectId)
+      const linked = allProjects.find(p => p.id === projectId)
+      setViewOrderProject(linked)
+      setShowProjectPicker(false)
+      setToast('Project linked!')
+      setTimeout(() => setToast(''), 2000)
+    }
+
+    const unlinkProject = async () => {
+      await supabase.from('projects').update({ order_id: null }).eq('id', viewOrderProject.id)
+      setViewOrderProject(null)
+      setToast('Project unlinked')
+      setTimeout(() => setToast(''), 2000)
+    }
     await supabase.from('projects').insert({
       item_name: portfolioProjectName,
       customer_name: portfolioOrder.customer || '',
@@ -907,6 +952,45 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         )}
 
+        {showProjectPicker && (
+          <div onClick={() => setShowProjectPicker(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 24, color: 'var(--ink)' }}>Link a Project</div>
+                <button onClick={() => setShowProjectPicker(false)} style={{ background: 'transparent', border: 'none', fontSize: 18, cursor: 'pointer', color: '#7A6452' }}>✕</button>
+              </div>
+              <input
+                value={projectSearchTerm}
+                onChange={e => setProjectSearchTerm(e.target.value)}
+                placeholder="Search projects..."
+                style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'Shadows Into Light, cursive', fontSize: 15, border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', outline: 'none', marginBottom: 12 }}
+              />
+              <div style={{ overflowY: 'auto', flex: 1 }}>
+                {allProjects
+                  .filter(p =>
+                    p.item_name?.toLowerCase().includes(projectSearchTerm.toLowerCase()) ||
+                    p.customer_name?.toLowerCase().includes(projectSearchTerm.toLowerCase())
+                  )
+                  .map(p => (
+                    <div
+                      key={p.id}
+                      onClick={() => linkProjectToOrder(p.id)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
+                    >
+                      {p.photo_url && (
+                        <img src={p.photo_url} alt={p.item_name} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
+                      )}
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 600 }}>{p.item_name}</div>
+                        <div style={{ fontSize: 12, color: '#7A6452' }}>{p.customer_name}</div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {viewOrder && (
           <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
@@ -967,6 +1051,26 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                       </div>
                     )
                   })}
+                </div>
+
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--ink-soft)', marginBottom: 8 }}>Portfolio Project</div>
+                  {viewOrderProject ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: 'var(--paper)', borderRadius: 10, border: '1px solid var(--line)' }}>
+                      {viewOrderProject.photo_url && (
+                        <img src={viewOrderProject.photo_url} alt={viewOrderProject.item_name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
+                      )}
+                      <div style={{ flex: 1, fontSize: 13 }}>{viewOrderProject.item_name}</div>
+                      <button onClick={unlinkProject} style={{ background: 'transparent', border: 'none', color: '#B5394F', fontSize: 12, cursor: 'pointer' }}>Unlink</button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => { loadAllProjects(); setShowProjectPicker(true) }}
+                      style={{ background: 'transparent', border: '1px dashed var(--line)', borderRadius: 10, padding: '10px 14px', fontFamily: 'inherit', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer', width: '100%' }}
+                    >
+                      🎂 Link to an existing project
+                    </button>
+                  )}
                 </div>
 
                 {viewOrder.notes && (
@@ -1433,6 +1537,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                         } else {
                           setViewOrderItemPhotos({})
                         }
+                        // check for linked project
+                        supabase.from('projects').select('*').eq('order_id', o.id).maybeSingle().then(({ data }) => {
+                          setViewOrderProject(data || null)
+                        })
                       }}
                     >
                       {selectMode && (
