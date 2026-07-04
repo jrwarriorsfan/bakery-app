@@ -15,6 +15,7 @@ import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
+import IconOrders from './assets/icons/IconOrders.jsx'
 
 function App() {
   const [session, setSession] = useState(null)
@@ -93,9 +94,9 @@ function App() {
         <>
           <div onClick={() => setMenuOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.4)', zIndex: 140 }} />
           <div className="menu-dropdown" style={{ position: 'fixed', top: 100, left: 12, right: 12, background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 16, zIndex: 145, overflow: 'hidden', boxShadow: '0 12px 32px -8px rgba(110,80,50,0.3)' }}>
-            {[
-              { key: 'home', label: 'Home', icon: null },
-              { key: 'orders', label: 'Orders', icon: null },
+           {[
+              { key: 'home', label: 'Home', icon: Logo },
+              { key: 'orders', label: 'Orders', icon: IconOrders },
               { key: 'customers', label: 'Customers', icon: IconCustomers },
               { key: 'recipes', label: 'Recipes', icon: IconRecipes },
               { key: 'cakebuilder', label: 'Cake Builder', icon: IconCakeBuilder },
@@ -113,7 +114,11 @@ function App() {
                   color: tab === item.key ? 'var(--terracotta)' : 'var(--ink)',
                 }}
               >
-                {item.icon && <item.icon style={{ width: 40, height: 40, color: 'inherit' }} />}
+                {item.icon && (
+                  <div style={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <item.icon style={{ width: item.key === 'home' ? 28 : 40, height: item.key === 'home' ? 28 : 40, color: 'inherit' }} />
+                  </div>
+                )}
                 {item.label}
               </button>
             ))}
