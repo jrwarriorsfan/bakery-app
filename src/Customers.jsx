@@ -19,7 +19,7 @@ const fmtDate = (s) => {
 const statusColors = { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', Done: '#EEF4E7' }
 const statusText = { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }
 
-export default function Customers({ onNavigate }) {
+export default function Customers({ onNavigate, onViewProject }) {
   const [customers, setCustomers] = useState([])
   const [selected, setSelected] = useState(null)
   const [orders, setOrders] = useState([])
@@ -47,9 +47,14 @@ const loadOrders = async (customerId) => {
     ? await supabase.from('order_items').select('*').in('order_id', orderIds)
     : { data: [] }
 
+  const { data: projectsData } = orderIds.length > 0
+    ? await supabase.from('projects').select('id, order_id').in('order_id', orderIds)
+    : { data: [] }
+
   const merged = ordersData.map(o => ({
     ...o,
     items: itemsData.filter(it => it.order_id === o.id),
+    linkedProjectId: projectsData?.find(p => p.order_id === o.id)?.id || null,
   }))
   setOrders(merged)
 }
@@ -342,21 +347,31 @@ const duplicateOrder = async (order) => {
                         <div style={{ fontSize: 14, color: '#7A6452', fontStyle: 'italic' }}>No orders linked yet.</div>
                       ) : (
                         orders.map(o => (
-                          <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: '1px solid #E7D9C5' }}>
-                            <div style={{ flex: 1 }}>
-                              <div style={{ fontWeight: 600, fontSize: 14 }}>
-                                {o.items && o.items.length > 0
-                                  ? o.items.map(it => `${it.quantity}× ${it.item_name}`).join(', ')
-                                  : '—'}
+                          <div key={o.id} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0', borderTop: '1px solid #E7D9C5' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                              <div style={{ flex: 1 }}>
+                                <div style={{ fontWeight: 600, fontSize: 14 }}>
+                                  {o.items && o.items.length > 0
+                                    ? o.items.map(it => `${it.quantity}× ${it.item_name}`).join(', ')
+                                    : '—'}
+                                </div>
+                                <div style={{ fontSize: 13, color: '#7A6452' }}>{fmtDate(o.due_date)}</div>
+                                {o.notes && <div style={{ fontSize: 13, color: '#7A6452', fontStyle: 'italic' }}>{o.notes}</div>}
                               </div>
-                              <div style={{ fontSize: 13, color: '#7A6452' }}>{fmtDate(o.due_date)}</div>
-                              {o.notes && <div style={{ fontSize: 13, color: '#7A6452', fontStyle: 'italic' }}>{o.notes}</div>}
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : '#7A6452' }}>{o.paid ? 'Paid' : 'Unpaid'}</span>
+                                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: statusColors[o.status], color: statusText[o.status] }}>{o.status}</span>
+                                <button onClick={() => duplicateOrder(o)} title="Duplicate this order" style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 14, color: '#7A6452', padding: '2px 4px' }}>⧉</button>
+                              </div>
                             </div>
-                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : '#7A6452' }}>{o.paid ? 'Paid' : 'Unpaid'}</span>
-                              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: statusColors[o.status], color: statusText[o.status] }}>{o.status}</span>
-                              <button onClick={() => duplicateOrder(o)} title="Duplicate this order" style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 14, color: '#7A6452', padding: '2px 4px' }}>⧉</button>
-                            </div>
+                            {o.linkedProjectId && (
+                              <button
+                                onClick={() => onViewProject && onViewProject(o.linkedProjectId)}
+                                style={{ alignSelf: 'flex-start', background: 'var(--sage)', color: '#fff', border: 'none', borderRadius: 9, padding: '6px 12px', fontFamily: 'inherit', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+                              >
+                                🎂 Go to Project
+                              </button>
+                            )}
                           </div>
                         ))
                       )}

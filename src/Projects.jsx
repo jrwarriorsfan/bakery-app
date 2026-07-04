@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { supabase } from './supabase'
 import IconProjects from './assets/icons/IconProjects.jsx'
 
-export default function Projects({ onViewOrder }) {
+export default function Projects({ onViewOrder, pendingProjectView, onProjectViewed }) {
   const [projects, setProjects] = useState([])
   const [selected, setSelected] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -19,6 +19,24 @@ export default function Projects({ onViewOrder }) {
   useEffect(() => {
     loadProjects()
   }, [])
+
+  useEffect(() => {
+    if (pendingProjectView && projects.length > 0) {
+      const project = projects.find(p => p.id === pendingProjectView)
+      if (project) {
+        setSelected(project)
+        if (project.order_id) {
+          supabase.from('orders').select('*').eq('id', project.order_id).single().then(async ({ data: orderData }) => {
+            if (orderData) {
+              const { data: itemsData } = await supabase.from('order_items').select('*').eq('order_id', project.order_id)
+              setLinkedOrder({ ...orderData, order_items: itemsData || [] })
+            }
+          })
+        }
+        onProjectViewed()
+      }
+    }
+  }, [pendingProjectView, projects])
 
   const loadProjects = async () => {
     const { data, error } = await supabase.from('projects').select('*').order('project_date', { ascending: false })
