@@ -16,6 +16,7 @@ const ICONS = {
   pin: 'M9 4h6l-1 6 3 3H7l3-3z M12 13v7',
   star: 'M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z',
   menu: 'M4 7h16 M4 12h16 M4 17h16',
+  message: 'M4 5h16v11H9l-5 4z M8 9.5h8 M8 12.5h5',
 }
 // fill: pass true for a filled shape (a favorited star)
 export default function Icon({ name, size = 16, fill = false }) {

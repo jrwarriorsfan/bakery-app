@@ -35,7 +35,14 @@ export default function SweetSchedule() {
   const [customers, setCustomers] = useState([]);
   const [recipes, setRecipes] = useState([]);
   const [search, setSearch] = useState('');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null); // { text, action?: { label, run } }
+  const toastTimer = useRef(null)
+  const showToast = (text, action = null, ms = 2500) => {
+    clearTimeout(toastTimer.current)
+    setToast({ text, action })
+    toastTimer.current = setTimeout(() => setToast(null), ms)
+  }
+  const pendingDelete = useRef(null) // { order, timer }: gone from the screen, not yet from the database
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickName, setQuickName] = useState('');
   const [viewOrder, setViewOrder] = useState(null);
@@ -205,8 +212,7 @@ export default function SweetSchedule() {
       setOrders(prev => prev.map(o => selectedIds.includes(o.id) ? { ...o, status: 'Done' } : o))
       setSelectedIds([])
       setSelectMode(false)
-      setToast(`${selectedIds.length} order${selectedIds.length > 1 ? 's' : ''} marked done`)
-      setTimeout(() => setToast(''), 2500)
+      showToast(`${selectedIds.length} order${selectedIds.length > 1 ? 's' : ''} marked done`)
     }
   }
 
@@ -286,8 +292,7 @@ export default function SweetSchedule() {
     }
 
     await loadOrders()
-    setToast(editingId ? 'Order updated' : 'Order added')
-    setTimeout(() => setToast(''), 2500)
+    showToast(editingId ? 'Order updated' : 'Order added')
 
     setFormOpen(false)
     setExtras({})
@@ -335,13 +340,46 @@ export default function SweetSchedule() {
     setInspoPreview(null)
   };
 
-  const remove = async (id) => {
-    if (!confirm("Delete this order? This can't be undone.")) return
-    await supabase.from('order_items').delete().eq('order_id', id)
-    await supabase.from('order_supplies').delete().eq('order_id', id)
-    const { error } = await supabase.from('orders').delete().eq('id', id)
-    if (error) alert("Couldn't delete the order: " + error.message)
-    else setOrders(prev => prev.filter(o => o.id !== id))
+  // the real delete, run once the undo window has passed
+  const deleteForGood = async (order) => {
+    await supabase.from('order_items').delete().eq('order_id', order.id)
+    await supabase.from('order_supplies').delete().eq('order_id', order.id)
+    const { error } = await supabase.from('orders').delete().eq('id', order.id)
+    if (error) {
+      alert("Couldn't delete the order: " + error.message)
+      setOrders(prev => [...prev, order])
+    }
+  }
+
+  // hide the order now, delete it after 5 seconds unless Undo is tapped
+  const remove = (id) => {
+    const order = orders.find(o => o.id === id)
+    if (!order) return
+    if (pendingDelete.current) { // a second delete finishes the first one right away
+      clearTimeout(pendingDelete.current.timer)
+      deleteForGood(pendingDelete.current.order)
+    }
+    setOrders(prev => prev.filter(o => o.id !== id))
+    const timer = setTimeout(() => { pendingDelete.current = null; deleteForGood(order) }, 5000)
+    pendingDelete.current = { order, timer }
+    showToast('Order deleted', {
+      label: 'Undo',
+      run: () => {
+        clearTimeout(timer)
+        pendingDelete.current = null
+        setOrders(prev => [...prev, order])
+        showToast('Order restored')
+      },
+    }, 5000)
+  }
+
+  // opens Messages with the customer's number and a pickup note filled in
+  const phoneFor = (o) => o.contact || customers.find(c => c.id === o.customer_id)?.phone || ''
+  const pickupText = (o) => {
+    const first = (o.customer || '').split(' ')[0]
+    const what = o.items.map(it => `${it.quantity > 1 ? it.quantity + ' ' : ''}${it.item_name}`).join(', ')
+    const body = `Hi${first ? ' ' + first : ''}, your order${what ? ` (${what})` : ''} is ready for pickup. Thank you, ${settings.bakerName || 'Baking Up Joy'}`
+    return `sms:${phoneFor(o).replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
   }
 
   const cycleStatus = async (id) => {
@@ -395,22 +433,13 @@ export default function SweetSchedule() {
     }
 
     await loadOrders()
-    setToast('Order duplicated')
-    setTimeout(() => setToast(''), 2500)
+    showToast('Order duplicated')
   }
 
   const togglePaid = async (id) => {
     const order = orders.find(o => o.id === id)
     const { error } = await supabase.from('orders').update({ paid: !order.paid }).eq('id', id)
     if (!error) setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: !o.paid } : o))
-  }
-
-  const clearAll = async () => {
-    if (!confirm("Delete all orders? This can't be undone.")) return
-    await supabase.from('order_items').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await supabase.from('order_supplies').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    const { error } = await supabase.from('orders').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    if (!error) setOrders([])
   }
 
   // ---- grouping + search (search matches customer or any item name) ----
@@ -630,6 +659,7 @@ export default function SweetSchedule() {
                 <button className="ss-status" style={{ background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }} onClick={() => togglePaid(o.id)} title="Toggle paid">
                   {o.paid ? 'Paid' : 'Unpaid'}
                 </button>
+                {phoneFor(o) && <a className="ss-icon" href={pickupText(o)} title="Text ready for pickup" aria-label="Text customer that the order is ready"><Icon name="message" /></a>}
                 <button className="ss-icon" onClick={() => duplicateOrder(o)} title="Duplicate" aria-label="Duplicate order"><Icon name="copy" /></button>
                 <button className="ss-icon" onClick={() => startEdit(o)} title="Edit" aria-label="Edit order"><Icon name="edit" /></button>
                 <button className="ss-icon danger" onClick={() => remove(o.id)} title="Delete" aria-label="Delete order"><Icon name="trash" /></button>
@@ -771,8 +801,6 @@ export default function SweetSchedule() {
         .ss-settings{padding:18px;margin-bottom:26px;border-style:dashed;}
         .ss-settings .row{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
         .ss-settings input{width:64px;}
-        .ss-clear{background:transparent;color:var(--berry);border:1px solid #EBC6CB;border-radius:11px;
-          padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;}
         @media(max-width:520px){
           .ss-grid{grid-template-columns:1fr;}
           .ss-title{font-size:28px;}
@@ -787,13 +815,18 @@ export default function SweetSchedule() {
       <div className="ss-wrap">
 
         {toast && (
-          <div className="ss-toast" style={{
+          <div className="ss-toast" role="status" style={{
             position: 'fixed', bottom: 80, left: '50%', transform: 'translateX(-50%)',
-            background: 'var(--ink)', color: '#fff', borderRadius: 50, padding: '10px 20px',
-            fontSize: 13, fontWeight: 700, zIndex: 300, whiteSpace: 'nowrap',
+            background: 'var(--ink)', color: '#fff', borderRadius: 50, padding: toast.action ? '6px 6px 6px 20px' : '10px 20px',
+            fontSize: 13, fontWeight: 700, zIndex: 300, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 12,
             boxShadow: '0 4px 16px rgba(0,0,0,0.2)'
           }}>
-            {toast}
+            {toast.text}
+            {toast.action && (
+              <button type="button" onClick={toast.action.run} style={{ background: 'rgba(255,255,255,0.14)', color: '#fff', border: 'none', borderRadius: 50, padding: '6px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                {toast.action.label}
+              </button>
+            )}
           </div>
         )}
 
@@ -827,6 +860,11 @@ export default function SweetSchedule() {
                   {viewOrder.contact || ''}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.dueDate)}</div>
+                {phoneFor(viewOrder) && (
+                  <a href={pickupText(viewOrder)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none', marginBottom: 16 }}>
+                    <Icon name="message" /> Text: ready for pickup
+                  </a>
+                )}
 
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
@@ -983,7 +1021,6 @@ export default function SweetSchedule() {
                 }}
               />
             </div>
-            <button className="ss-clear" onClick={clearAll}>Clear all orders</button>
           </div>
         )}
 
