@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
+import CakeSketch from './CakeSketch.jsx'
 
 // ---- helpers -------------------------------------------------------------
 const pad = (n) => String(n).padStart(2, "0");
@@ -842,6 +843,7 @@ export default function SweetSchedule() {
                         {build && (
                           <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="cake" size={14} /> Custom cake design</div>
+                          <CakeSketch tiers={build.tiers} message={build.message} toppers={build.toppers} style={{ maxWidth: 180, margin: '4px auto 10px' }} />
                             {build.tiers.map(t => (
                               <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
                                 <div style={{ width: 16, height: 16, borderRadius: 4, background: t.color, flexShrink: 0 }} />

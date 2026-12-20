@@ -7,6 +7,7 @@ import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
+import CakeSketch from './CakeSketch.jsx'
 
 const pad = (n) => String(n).padStart(2, "0")
 const toKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -65,6 +66,7 @@ export default function Dashboard({ onNavigate }) {
   const [viewPhoto, setViewPhoto] = useState(null)
   const [orderSupplies, setOrderSupplies] = useState([])
   const [cakeBuilds, setCakeBuilds] = useState({})
+  const [nextUpCake, setNextUpCake] = useState(null)
 
   useEffect(() => {
     (async () => {
@@ -168,6 +170,17 @@ export default function Dashboard({ onNavigate }) {
 
   // the soonest unfinished order (past due first, since orders come sorted by due date)
   const nextUp = active[0]
+  const nextUpBuildId = nextUp?.items.find(it => it.cake_build_id)?.cake_build_id
+
+  // fetch the cake design for the next-up order so its sketch can sit on the card
+  useEffect(() => {
+    if (!nextUpBuildId) return
+    Promise.all([
+      supabase.from('cake_builds').select('message, toppers').eq('id', nextUpBuildId).single(),
+      supabase.from('cake_tiers').select('*').eq('build_id', nextUpBuildId).order('tier_order'),
+    ]).then(([b, t]) => setNextUpCake(t.data?.length ? { id: nextUpBuildId, ...b.data, tiers: t.data } : null))
+  }, [nextUpBuildId])
+  const cake = nextUpCake?.id === nextUpBuildId ? nextUpCake : null
   const relDay = (d) => d < today ? 'Past due' : d === today ? 'Today' : d === tom ? 'Tomorrow' : fmtDate(d)
 
   const orderRow = (o) => (
@@ -210,12 +223,15 @@ export default function Dashboard({ onNavigate }) {
 
       {/* next up: the one order to think about first */}
       {nextUp && (
-        <button type="button" onClick={() => openOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)' }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {relDay(nextUp.due_date)}</div>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 32, lineHeight: 1.1, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
-          <div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>
-            for {nextUp.customer || 'a customer'} · {nextUp.status}{nextUp.price ? ` · $${Number(nextUp.price).toFixed(2)}` : ''}
+        <button type="button" onClick={() => openOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {relDay(nextUp.due_date)}</div>
+            <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 32, lineHeight: 1.1, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
+            <div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>
+              for {nextUp.customer || 'a customer'} · {nextUp.status}{nextUp.price ? ` · $${Number(nextUp.price).toFixed(2)}` : ''}
+            </div>
           </div>
+          {cake && <CakeSketch tiers={cake.tiers} message={cake.message} toppers={cake.toppers} style={{ width: 96, flexShrink: 0 }} />}
         </button>
       )}
 
@@ -335,6 +351,7 @@ export default function Dashboard({ onNavigate }) {
                       {build && (
                         <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
                           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="cake" size={14} /> Custom cake design</div>
+                          <CakeSketch tiers={build.tiers} message={build.message} toppers={build.toppers} style={{ maxWidth: 180, margin: '4px auto 10px' }} />
                           {build.tiers.map(t => (
                             <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
                               <div style={{ width: 16, height: 16, borderRadius: 4, background: t.color, flexShrink: 0 }} />

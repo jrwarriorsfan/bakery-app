@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
 import Icon from './Icon.jsx'
+import CakeSketch from './CakeSketch.jsx'
 
 const COLORS = [
   { name: 'Blush Pink', hex: '#F4C2C2' },
@@ -144,19 +145,9 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
     }
   }
 
-  // visual width per tier, widest at bottom
-  const tierWidth = (index, total) => {
-    const minWidth = 90
-    const maxWidth = 220
-    if (total === 1) return maxWidth
-    const step = (maxWidth - minWidth) / (total - 1)
-    return maxWidth - index * step
-  }
-
   return (
     <div style={{ fontFamily: 'var(--font-ui)', maxWidth: 480, margin: '0 auto', padding: embedded ? 0 : '20px 16px 60px' }}>
       <style>{`
-        .cb-tier { transition: all 0.2s ease; cursor: pointer; }
         .cb-color-swatch { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; flex-shrink: 0; }
         .cb-color-swatch.selected { border-color: var(--ink); }
       `}</style>
@@ -207,84 +198,68 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
         </div>
       )}
 
-      {/* visual tier stack, top tier first visually = reverse order so bottom tier is widest at the bottom */}
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 20, background: 'var(--paper)', borderRadius: 16, padding: '24px 16px' }}>
-        {[...tiers].reverse().map((tier, revIndex) => {
-          const index = tiers.length - 1 - revIndex
-          const isExpanded = expandedTier === index
-          return (
-            <div key={tier.tempId} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-              <div
-                className="cb-tier"
-                onClick={() => setExpandedTier(isExpanded ? null : index)}
-                style={{
-                  width: tierWidth(index, tiers.length),
-                  height: 36,
-                  background: tier.color,
-                  borderRadius: 8,
-                  marginBottom: 4,
-                  boxShadow: isExpanded ? '0 0 0 3px var(--accent)' : '0 2px 6px rgba(0,0,0,0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: 'var(--ink)',
-                }}
-              >
-                Tier {tier.tier_order}
-              </div>
+      {/* live sketch of the cake: tap a tier (or its button) to edit it */}
+      <div style={{ marginBottom: 20, background: 'var(--paper)', borderRadius: 16, padding: '24px 16px 16px' }}>
+        <CakeSketch tiers={tiers} message={message} toppers={toppers} selected={expandedTier}
+          onTierClick={i => setExpandedTier(expandedTier === i ? null : i)} />
 
-              {isExpanded && (
-                <div style={{ width: '100%', maxWidth: 280, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: 14, marginBottom: 10 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <input
-                      value={tier.size}
-                      onChange={e => updateTier(tier.tempId, { size: e.target.value })}
-                      placeholder="Size (e.g. 8 inch)"
-                      style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none' }}
-                    />
-                    <input
-                      value={tier.flavor}
-                      onChange={e => updateTier(tier.tempId, { flavor: e.target.value })}
-                      placeholder="Flavor / filling (e.g. vanilla, raspberry filling)"
-                      style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none' }}
-                    />
-                    <div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-soft)', marginBottom: 6 }}>Color</div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {COLORS.map(c => (
-                          <div
-                            key={c.hex}
-                            className={`cb-color-swatch ${tier.color === c.hex ? 'selected' : ''}`}
-                            style={{ background: c.hex }}
-                            title={c.name}
-                            onClick={() => updateTier(tier.tempId, { color: c.hex })}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    {tiers.length > 1 && (
-                      <button
-                        onClick={() => removeTier(tier.tempId)}
-                        style={{ background: 'transparent', border: '1px solid #EBC6CB', color: 'var(--berry)', borderRadius: 9, padding: '7px 12px', fontFamily: 'inherit', fontWeight: 700, fontSize: 12, cursor: 'pointer', alignSelf: 'flex-start' }}
-                      >
-                        Remove this tier
-                      </button>
-                    )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', margin: '16px 0 12px' }}>
+          {tiers.map((t, i) => (
+            <button key={t.tempId} type="button" onClick={() => setExpandedTier(expandedTier === i ? null : i)}
+              aria-pressed={expandedTier === i}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: expandedTier === i ? 'var(--card)' : 'transparent', border: `1px solid ${expandedTier === i ? 'var(--accent)' : 'var(--line)'}`, color: 'var(--ink)', borderRadius: 50, padding: '6px 12px', fontFamily: 'inherit', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+              <span style={{ width: 12, height: 12, borderRadius: '50%', background: t.color, border: '1px solid var(--line)' }} />
+              {i === 0 && tiers.length > 1 ? 'Bottom tier' : i === tiers.length - 1 && tiers.length > 1 ? 'Top tier' : `Tier ${t.tier_order}`}
+            </button>
+          ))}
+          <button type="button" onClick={addTier}
+            style={{ background: 'transparent', border: '1px dashed var(--accent)', color: 'var(--accent)', borderRadius: 50, padding: '6px 12px', fontFamily: 'inherit', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+            + Add tier
+          </button>
+        </div>
+
+        {tiers.map((tier, index) => expandedTier === index && (
+          <div key={tier.tempId} style={{ display: 'flex', justifyContent: 'center' }}>
+            <div style={{ width: '100%', maxWidth: 280, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: 14, marginBottom: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <input
+                  value={tier.size}
+                  onChange={e => updateTier(tier.tempId, { size: e.target.value })}
+                  placeholder="Size (e.g. 8 inch)"
+                  style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none' }}
+                />
+                <input
+                  value={tier.flavor}
+                  onChange={e => updateTier(tier.tempId, { flavor: e.target.value })}
+                  placeholder="Flavor / filling (e.g. vanilla, raspberry filling)"
+                  style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none' }}
+                />
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--ink-soft)', marginBottom: 6 }}>Color</div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {COLORS.map(c => (
+                      <div
+                        key={c.hex}
+                        className={`cb-color-swatch ${tier.color === c.hex ? 'selected' : ''}`}
+                        style={{ background: c.hex }}
+                        title={c.name}
+                        onClick={() => updateTier(tier.tempId, { color: c.hex })}
+                      />
+                    ))}
                   </div>
                 </div>
-              )}
+                {tiers.length > 1 && (
+                  <button
+                    onClick={() => removeTier(tier.tempId)}
+                    style={{ background: 'transparent', border: '1px solid #EBC6CB', color: 'var(--berry)', borderRadius: 9, padding: '7px 12px', fontFamily: 'inherit', fontWeight: 700, fontSize: 12, cursor: 'pointer', alignSelf: 'flex-start' }}
+                  >
+                    Remove this tier
+                  </button>
+                )}
+              </div>
             </div>
-          )
-        })}
-
-        <button
-          onClick={addTier}
-          style={{ background: 'transparent', border: '1px dashed var(--accent)', color: 'var(--accent)', borderRadius: 9, padding: '8px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer', marginTop: 6 }}
-        >
-          + Add tier
-        </button>
+          </div>
+        ))}
       </div>
 
       {/* extras */}

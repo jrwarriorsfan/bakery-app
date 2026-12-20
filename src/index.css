@@ -67,8 +67,13 @@ button:active:not(:disabled) { transform: scale(0.97); }
 /* Signature: hand-drawn icons sketch themselves in like a pencil line (paths carry pathLength="1") */
 .draw path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pencil 1400ms var(--ease) 120ms forwards; }
 .pencil-check path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pencil 420ms var(--ease) forwards; }
+/* cake sketch: new tiers draw in, then their color washes in; color changes fade */
+@keyframes washIn { from { opacity: 0; } }
+.sketch-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pencil 700ms var(--ease) forwards; }
+.sketch-fill { animation: washIn 400ms var(--ease) 350ms both; transition: fill 300ms var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   .tab-content { animation: none; }
   button:active:not(:disabled) { transform: none; }
-  .draw path, .pencil-check path { animation: none; stroke-dashoffset: 0; }
+  .draw path, .pencil-check path, .sketch-line { animation: none; stroke-dashoffset: 0; }
+  .sketch-fill { animation: none; }
 }
