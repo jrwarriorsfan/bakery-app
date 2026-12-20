@@ -1,15 +1,24 @@
-@import url('https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Pacifico&family=Shadows+Into+Light&family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Shadows+Into+Light&family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
 
 :root {
-  --paper: #F5EFE3;
-  --ink: #3A2E22;
-  --ink-soft: #8A7A65;
-  --line: #D9CCB8;
-  --card: #FFFCF6;
-  --terracotta: #C17A5A;
-  --gold: #C9963E;
-  --sage: #7A8B6F;
-  --berry: #A8475A;
+  /* Sage garden palette */
+  --paper: #F7F5EE;
+  --card: #FFFEFA;
+  --line: #E3E1D6;
+  --ink: #2F3329;
+  --ink-soft: #6B6E62;
+  --accent: #5A7446;      /* buttons and selection; darker than --sage so white text passes 4.5:1 */
+  --accent-hover: #4B6139;
+  --sage: #6F8C57;
+  --terracotta: #C8643C;
+  --gold: #D9982E;
+  --berry: #B5394F;
+  --shadow: rgba(47, 51, 41, 0.12);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);       /* the one easing curve for all motion */
+
+  --font-title: 'Amatic SC', sans-serif;          /* page titles and names */
+  --font-hand: 'Shadows Into Light', cursive;     /* notes, descriptions, taglines */
+  --font-ui: 'Hanken Grotesk', sans-serif;        /* data, forms, buttons */
 }
 
 html {
@@ -22,10 +31,44 @@ body {
   width: 100%;
   background: var(--paper);
   color: var(--ink);
-  font-family: 'Hanken Grotesk', sans-serif;
+  font-family: var(--font-ui);
 }
 
 #root {
   width: 100%;
   min-height: 100vh;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+/* line icons inside buttons sit centered, not on the text baseline */
+button > svg { display: block; }
+
+/* ---- Motion: one curve (--ease), short for feedback, longer for things that enter ---- */
+@keyframes pageIn { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pencil { to { stroke-dashoffset: 0; } }
+.tab-content { animation: pageIn 320ms var(--ease) both; overflow-x: clip; }
+button { transition: transform 120ms var(--ease), background-color 150ms var(--ease), color 150ms var(--ease); }
+button:active:not(:disabled) { transform: scale(0.97); }
+/* Signature: hand-drawn icons sketch themselves in like a pencil line (paths carry pathLength="1") */
+.draw path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pencil 1400ms var(--ease) 120ms forwards; }
+.pencil-check path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pencil 420ms var(--ease) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .tab-content { animation: none; }
+  button:active:not(:disabled) { transform: none; }
+  .draw path, .pencil-check path { animation: none; stroke-dashoffset: 0; }
 }

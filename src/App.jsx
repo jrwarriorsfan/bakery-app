@@ -15,6 +15,7 @@ import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
+import Icon from './Icon.jsx'
 
 function App() {
   const [session, setSession] = useState(null)
@@ -43,25 +44,11 @@ function App() {
   return (
     <div style={{ paddingBottom: 24 }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes popIn {
-          0% { opacity: 0; transform: scale(0.95); }
-          60% { transform: scale(1.02); }
-          100% { opacity: 1; transform: scale(1); }
-        }
         @keyframes slideDown {
-          from { opacity: 0; transform: translateY(-8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .tab-content {
-          /* animation: fadeIn 0.2s ease forwards; */
+          from { opacity: 0; transform: translateY(-4px); }
         }
         .menu-dropdown {
-          animation: slideDown 0.18s ease forwards;
+          animation: slideDown 180ms var(--ease) forwards;
         }
       `}</style>
 
@@ -72,7 +59,7 @@ function App() {
           style={{ background: 'transparent', border: 'none', fontSize: 24, cursor: 'pointer', color: 'var(--ink)', padding: 4, lineHeight: 1, flexShrink: 0 }}
           aria-label="Menu"
         >
-          ☰
+          <Icon name="menu" size={24} />
         </button>
         <div
           onClick={() => setTab('home')}
@@ -80,8 +67,8 @@ function App() {
         >
           <Logo style={{ height: 62, width: 'auto', color: 'var(--ink)', flexShrink: 0 }} />
           <div style={{ lineHeight: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <div style={{ fontFamily: 'Pacifico, cursive', fontSize: 17, color: 'var(--ink-soft)', lineHeight: 1, marginBottom: 2 }}>the</div>
-            <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 38, color: 'var(--ink)', lineHeight: 0.75 }}>BAKE BOOK</div>
+            <div style={{ fontFamily: 'var(--font-hand)', fontSize: 17, color: 'var(--ink-soft)', lineHeight: 1, marginBottom: 2 }}>the</div>
+            <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 38, color: 'var(--ink)', lineHeight: 0.75 }}>BAKE BOOK</div>
           </div>
         </div>
       </div>
@@ -89,8 +76,8 @@ function App() {
       {/* dropdown menu */}
       {menuOpen && (
         <>
-          <div onClick={() => setMenuOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.4)', zIndex: 140 }} />
-          <div className="menu-dropdown" style={{ position: 'fixed', top: 100, left: 12, right: 12, background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 16, zIndex: 145, overflow: 'hidden', boxShadow: '0 12px 32px -8px rgba(110,80,50,0.3)' }}>
+          <div onClick={() => setMenuOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.4)', zIndex: 140 }} />
+          <div className="menu-dropdown" style={{ position: 'fixed', top: 100, left: 12, right: 12, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, zIndex: 145, overflow: 'hidden', boxShadow: '0 12px 32px -8px rgba(47,51,41,0.3)' }}>
             {[
               { key: 'home', label: 'Home', icon: null },
               { key: 'orders', label: 'Orders', icon: null },
@@ -105,10 +92,10 @@ function App() {
                 onClick={() => { setTab(item.key); setMenuOpen(false) }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '4px 12px',
-                  fontFamily: 'Hanken Grotesk, sans-serif', fontWeight: 700, fontSize: 15,
+                  fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
                   border: 'none', borderBottom: '1px solid var(--line)', cursor: 'pointer',
                   background: tab === item.key ? 'var(--paper)' : 'transparent',
-                  color: tab === item.key ? 'var(--terracotta)' : 'var(--ink)',
+                  color: tab === item.key ? 'var(--accent)' : 'var(--ink)',
                 }}
               >
                 {item.icon && <item.icon style={{ width: 40, height: 40, color: 'inherit' }} />}
@@ -119,8 +106,8 @@ function App() {
               onClick={() => { supabase.auth.signOut(); setMenuOpen(false) }}
               style={{
                 display: 'block', width: '100%', textAlign: 'left', padding: '14px 18px',
-                fontFamily: 'Hanken Grotesk, sans-serif', fontWeight: 700, fontSize: 15,
-                border: 'none', cursor: 'pointer', background: 'transparent', color: '#B5394F',
+                fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
+                border: 'none', cursor: 'pointer', background: 'transparent', color: 'var(--berry)',
               }}
             >
               Sign out

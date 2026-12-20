@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
+import Icon from './Icon.jsx'
 
 export default function Categories({ onClose }) {
   const [categories, setCategories] = useState([])
@@ -81,18 +82,18 @@ export default function Categories({ onClose }) {
     setOptions(prev => prev.filter(o => o.id !== id))
   }
 
-  const inputStyle = { fontFamily: 'inherit', fontSize: 14, border: '1px solid #E7D9C5', borderRadius: 9, padding: '8px 10px', outline: 'none', flex: 1 }
-  const smallBtn = { background: '#C8643C', color: '#fff', border: 'none', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }
-  const ghostBtn = { background: 'transparent', border: 'none', color: '#7A6452', cursor: 'pointer', fontSize: 15, padding: '4px 8px', borderRadius: 8 }
+  const inputStyle = { fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', flex: 1 }
+  const smallBtn = { background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }
+  const ghostBtn = { background: 'transparent', border: 'none', color: 'var(--ink-soft)', cursor: 'pointer', fontSize: 15, padding: '4px 8px', borderRadius: 8 }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, maxWidth: 540, width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: 24 }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 540, width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <div style={{ fontFamily: 'Fraunces, serif', fontSize: 24, fontWeight: 600 }}>Categories</div>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: '#7A6452' }}>✕</button>
+          <div style={{ fontFamily: 'var(--font-title)', fontSize: 32, fontWeight: 700 }}>Categories</div>
+          <button onClick={onClose} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close"><Icon name="x" size={20} /></button>
         </div>
-        <p style={{ color: '#7A6452', fontSize: 13, marginBottom: 20 }}>
+        <p style={{ color: 'var(--ink-soft)', fontSize: 13, marginBottom: 20 }}>
           Organize recipes into categories, types, and sizes — like Cakes → Tiered Cake → 3-tier.
         </p>
 
@@ -109,20 +110,20 @@ export default function Categories({ onClose }) {
         </div>
 
         {loading ? (
-          <p style={{ color: '#7A6452' }}>Loading...</p>
+          <p style={{ color: 'var(--ink-soft)' }}>Loading…</p>
         ) : categories.length === 0 ? (
-          <div style={{ color: '#7A6452', fontSize: 14, fontStyle: 'italic', padding: '20px 0', textAlign: 'center' }}>No categories yet. Add one above.</div>
+          <div style={{ color: 'var(--ink-soft)', fontSize: 14, padding: '20px 0', textAlign: 'center' }}>No categories yet. Add one above</div>
         ) : (
           categories.map(cat => (
-            <div key={cat.id} style={{ marginBottom: 12, border: '1px solid #E7D9C5', borderRadius: 14, overflow: 'hidden' }}>
+            <div key={cat.id} style={{ marginBottom: 12, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
               <div
                 onClick={() => setExpandedCat(expandedCat === cat.id ? null : cat.id)}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: '#FBF4E9', cursor: 'pointer' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'var(--paper)', cursor: 'pointer' }}
               >
                 <span style={{ fontWeight: 700, fontSize: 15 }}>{cat.name}</span>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, color: '#7A6452' }}>{subcategories.filter(s => s.category_id === cat.id).length} types</span>
-                  <button onClick={e => { e.stopPropagation(); deleteCategory(cat.id) }} style={ghostBtn}>✕</button>
+                  <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{subcategories.filter(s => s.category_id === cat.id).length} types</span>
+                  <button onClick={e => { e.stopPropagation(); deleteCategory(cat.id) }} style={ghostBtn} aria-label="Delete category"><Icon name="trash" /></button>
                 </div>
               </div>
 
@@ -140,20 +141,20 @@ export default function Categories({ onClose }) {
                   </div>
 
                   {subcategories.filter(s => s.category_id === cat.id).map(sub => (
-                    <div key={sub.id} style={{ marginBottom: 10, border: '1px solid #E7D9C5', borderRadius: 11, overflow: 'hidden' }}>
+                    <div key={sub.id} style={{ marginBottom: 10, border: '1px solid var(--line)', borderRadius: 11, overflow: 'hidden' }}>
                       <div
                         onClick={() => setExpandedSub(expandedSub === sub.id ? null : sub.id)}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: '#fff', cursor: 'pointer' }}
                       >
                         <span style={{ fontWeight: 600, fontSize: 14 }}>{sub.name}</span>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <span style={{ fontSize: 12, color: '#7A6452' }}>{options.filter(o => o.subcategory_id === sub.id).length} sizes</span>
-                          <button onClick={e => { e.stopPropagation(); deleteSubcategory(sub.id) }} style={ghostBtn}>✕</button>
+                          <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{options.filter(o => o.subcategory_id === sub.id).length} sizes</span>
+                          <button onClick={e => { e.stopPropagation(); deleteSubcategory(sub.id) }} style={ghostBtn} aria-label="Delete type"><Icon name="trash" /></button>
                         </div>
                       </div>
 
                       {expandedSub === sub.id && (
-                        <div style={{ padding: 12, background: '#FBF4E9' }}>
+                        <div style={{ padding: 12, background: 'var(--paper)' }}>
                           <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
                             <input
                               value={newOption}
@@ -166,9 +167,9 @@ export default function Categories({ onClose }) {
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             {options.filter(o => o.subcategory_id === sub.id).map(opt => (
-                              <span key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#fff', border: '1px solid #E7D9C5', borderRadius: 50, padding: '5px 10px', fontSize: 13 }}>
+                              <span key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#fff', border: '1px solid var(--line)', borderRadius: 50, padding: '5px 10px', fontSize: 13 }}>
                                 {opt.label}
-                                <button onClick={() => deleteOption(opt.id)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#7A6452', fontSize: 12, padding: 0 }}>✕</button>
+                                <button onClick={() => deleteOption(opt.id)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 12, padding: 0 }} aria-label="Delete size"><Icon name="x" size={14} /></button>
                               </span>
                             ))}
                           </div>

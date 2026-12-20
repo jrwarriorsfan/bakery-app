@@ -2,7 +2,7 @@ export default function IconWhisk(props) {
   return (
     <svg viewBox="0 0 880 1193" xmlns="http://www.w3.org/2000/svg" {...props}>
 
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M322.000000,598.000000 
 	C324.794556,592.214417 329.919006,588.098816 333.027740,582.515442 
@@ -27,7 +27,7 @@ M322.000000,598.000000
 	C276.702820,619.215942 298.092407,617.401428 314.479126,602.976318 
 	C316.660187,601.056274 318.882568,599.268921 321.500000,598.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M679.500000,526.000000 
 	C679.209900,521.546326 677.911255,517.328186 674.937988,514.056335 
@@ -51,7 +51,7 @@ M679.500000,526.000000
 	C661.124512,559.165405 662.304749,556.069824 665.474426,553.961609 
 	C675.253235,547.457336 678.375000,537.568970 679.000000,526.500000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M639.000000,598.500000 
 	C641.302246,603.281921 640.143677,608.552979 640.709900,613.532959 
@@ -80,7 +80,7 @@ M639.000000,598.500000
 	C553.850098,634.210266 560.223999,626.240601 561.278564,613.523071 
 	C561.647217,609.076843 560.942688,604.341309 562.750000,600.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M322.000000,598.500000 
 	C323.236542,600.349487 323.143219,602.456848 322.977142,604.498169 
@@ -105,25 +105,25 @@ M322.000000,598.500000
 	C239.362930,632.371521 244.327667,622.821655 244.046417,609.499023 
 	C243.983047,606.496704 243.274307,603.345276 245.000000,600.500000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M198.500000,725.500000 
 	C195.561081,744.973145 193.662720,764.525940 194.000000,784.250000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M515.500061,725.500000 
 	C514.333374,736.166687 512.893127,746.812988 512.097656,757.507263 
 	C511.579773,764.468750 512.048218,771.500549 511.967194,778.499634 
 	C511.945984,780.328918 512.517334,782.244019 511.500000,784.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M367.500000,725.500000 
 	C368.955933,737.838684 370.954712,750.101135 372.243774,762.474609 
 	C372.905914,768.830200 372.118500,775.236267 373.500000,781.500000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M685.500000,725.500000 
 	C683.762512,728.928528 685.774719,732.318604 686.249817,735.462219 
