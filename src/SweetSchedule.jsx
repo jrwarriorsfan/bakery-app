@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from './supabase'
-import jsPDF from 'jspdf'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
@@ -494,6 +493,7 @@ export default function SweetSchedule() {
       })
     }
     
+      const { default: jsPDF } = await import('jspdf') // loaded only when exporting
       const doc = new jsPDF()
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(20)

@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { supabase } from './supabase'
 import Login from './Login.jsx'
-import Dashboard from './Dashboard.jsx'
-import SweetSchedule from './SweetSchedule.jsx'
-import Customers from './Customers.jsx'
-import Recipes from './Recipes.jsx'
-import Projects from './Projects.jsx'
-import Notes from './Notes.jsx'
-import CakeBuilder from './CakeBuilder.jsx'
+// each page loads only when it is first opened, so the app starts faster
+const Dashboard = lazy(() => import('./Dashboard.jsx'))
+const SweetSchedule = lazy(() => import('./SweetSchedule.jsx'))
+const Customers = lazy(() => import('./Customers.jsx'))
+const Recipes = lazy(() => import('./Recipes.jsx'))
+const Projects = lazy(() => import('./Projects.jsx'))
+const Notes = lazy(() => import('./Notes.jsx'))
+const CakeBuilder = lazy(() => import('./CakeBuilder.jsx'))
 import Logo from './assets/Logo.jsx'
 import IconHome from './assets/icons/IconRecipes.jsx' // placeholder, see note below
 import IconRecipes from './assets/icons/IconRecipes.jsx'
@@ -17,10 +18,15 @@ import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 
+// The open tab lives in the address (#orders), so the phone's back button and swipe-back move between tabs
+const TABS = ['home', 'orders', 'customers', 'recipes', 'cakebuilder', 'projects', 'notes']
+const tabFromHash = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home'
+
 function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState('home')
+  const [tab, setTabState] = useState(tabFromHash)
+  const setTab = (t) => { if (t !== tab) location.hash = t === 'home' ? '' : t }
   const [menuOpen, setMenuOpen] = useState(false)
   const settingsLabel = (t) => {
     const labels = { home: 'Home', orders: 'Orders', customers: 'Customers', recipes: 'Recipes', cakebuilder: 'Cake Builder', projects: 'Projects', notes: 'Notes' }
@@ -36,6 +42,12 @@ function App() {
       setSession(session)
     })
     return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    const onHash = () => { setTabState(tabFromHash()); setMenuOpen(false); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
   if (loading) return null
@@ -116,13 +128,15 @@ function App() {
         </>
       )}
 
-      {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} /></div>}
-      {tab === 'orders' && <div className="tab-content"><SweetSchedule /></div>}
-      {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} /></div>}
-      {tab === 'recipes' && <div className="tab-content"><Recipes /></div>}
-      {tab === 'projects' && <div className="tab-content"><Projects /></div>}
-      {tab === 'notes' && <div className="tab-content"><Notes /></div>}
-      {tab === 'cakebuilder' && <div className="tab-content"><CakeBuilder /></div>}
+      <Suspense fallback={null}>
+        {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} /></div>}
+        {tab === 'orders' && <div className="tab-content"><SweetSchedule /></div>}
+        {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} /></div>}
+        {tab === 'recipes' && <div className="tab-content"><Recipes /></div>}
+        {tab === 'projects' && <div className="tab-content"><Projects /></div>}
+        {tab === 'notes' && <div className="tab-content"><Notes /></div>}
+        {tab === 'cakebuilder' && <div className="tab-content"><CakeBuilder /></div>}
+      </Suspense>
     </div>
   )
 }
