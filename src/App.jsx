@@ -18,6 +18,7 @@ import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
+import { downloadBackup } from './backup.js'
 
 // The open tab lives in the address (#orders), so the phone's back button and swipe-back move between tabs
 const TABS = ['home', 'orders', 'customers', 'recipes', 'cakebuilder', 'projects', 'notes']
@@ -29,6 +30,7 @@ function App() {
   const [tab, setTabState] = useState(tabFromHash)
   const setTab = (t) => { if (t !== tab) location.hash = t === 'home' ? '' : t }
   const [menuOpen, setMenuOpen] = useState(false)
+  const [backingUp, setBackingUp] = useState(false)
   const settingsLabel = (t) => {
     const labels = { home: 'Home', orders: 'Orders', customers: 'Customers', recipes: 'Recipes', cakebuilder: 'Cake Builder', projects: 'Projects', notes: 'Notes' }
     return labels[t] || ''
@@ -121,6 +123,22 @@ function App() {
                 {item.label}
               </button>
             ))}
+            <button
+              disabled={backingUp}
+              onClick={async () => {
+                setBackingUp(true)
+                try { const n = await downloadBackup(); alert(`Backup saved: ${n} records. Keep the file somewhere safe, like iCloud or email.`) }
+                catch (e) { alert("The backup didn't finish, so no file was saved. Please try again.\n\n" + e.message) }
+                setBackingUp(false)
+              }}
+              style={{
+                display: 'block', width: '100%', textAlign: 'left', padding: '14px 18px',
+                fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
+                border: 'none', borderBottom: '1px solid var(--line)', cursor: 'pointer', background: 'transparent', color: 'var(--ink)',
+              }}
+            >
+              {backingUp ? 'Saving backup…' : 'Download backup'}
+            </button>
             <button
               onClick={() => { supabase.auth.signOut(); setMenuOpen(false) }}
               style={{
