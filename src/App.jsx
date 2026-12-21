@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { supabase } from './supabase'
 import Login from './Login.jsx'
-import Dashboard from './Dashboard.jsx'
-import SweetSchedule from './SweetSchedule.jsx'
-import Customers from './Customers.jsx'
-import Recipes from './Recipes.jsx'
-import Projects from './Projects.jsx'
-import Notes from './Notes.jsx'
-import CakeBuilder from './CakeBuilder.jsx'
+// each page loads only when it is first opened, so the app starts faster
+const Dashboard = lazy(() => import('./Dashboard.jsx'))
+const SweetSchedule = lazy(() => import('./SweetSchedule.jsx'))
+const Customers = lazy(() => import('./Customers.jsx'))
+const Recipes = lazy(() => import('./Recipes.jsx'))
+const Projects = lazy(() => import('./Projects.jsx'))
+const Notes = lazy(() => import('./Notes.jsx'))
+const CakeBuilder = lazy(() => import('./CakeBuilder.jsx'))
 import Logo from './assets/Logo.jsx'
 import IconHome from './assets/icons/IconRecipes.jsx' // placeholder, see note below
 import IconRecipes from './assets/icons/IconRecipes.jsx'
@@ -16,11 +17,17 @@ import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
+import Icon from './Icon.jsx'
+
+// The open tab lives in the address (#orders), so the phone's back button and swipe-back move between tabs
+const TABS = ['home', 'orders', 'customers', 'recipes', 'cakebuilder', 'projects', 'notes']
+const tabFromHash = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home'
 
 function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState('home')
+  const [tab, setTabState] = useState(tabFromHash)
+  const setTab = (t) => { if (t !== tab) location.hash = t === 'home' ? '' : t }
   const [menuOpen, setMenuOpen] = useState(false)
   const settingsLabel = (t) => {
     const labels = { home: 'Home', orders: 'Orders', customers: 'Customers', recipes: 'Recipes', cakebuilder: 'Cake Builder', projects: 'Projects', notes: 'Notes' }
@@ -40,31 +47,23 @@ function App() {
     return () => subscription.unsubscribe()
   }, [])
 
+  useEffect(() => {
+    const onHash = () => { setTabState(tabFromHash()); setMenuOpen(false); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
   if (loading) return null
   if (!session) return <Login />
 
   return (
     <div style={{ paddingBottom: 24 }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes popIn {
-          0% { opacity: 0; transform: scale(0.95); }
-          60% { transform: scale(1.02); }
-          100% { opacity: 1; transform: scale(1); }
-        }
         @keyframes slideDown {
-          from { opacity: 0; transform: translateY(-8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .tab-content {
-          /* animation: fadeIn 0.2s ease forwards; */
+          from { opacity: 0; transform: translateY(-4px); }
         }
         .menu-dropdown {
-          animation: slideDown 0.18s ease forwards;
+          animation: slideDown 180ms var(--ease) forwards;
         }
       `}</style>
 
@@ -75,7 +74,7 @@ function App() {
           style={{ background: 'transparent', border: 'none', fontSize: 24, cursor: 'pointer', color: 'var(--ink)', padding: 4, lineHeight: 1, flexShrink: 0 }}
           aria-label="Menu"
         >
-          ☰
+          <Icon name="menu" size={24} />
         </button>
         <div
           onClick={() => setTab('home')}
@@ -83,8 +82,8 @@ function App() {
         >
           <Logo style={{ height: 62, width: 'auto', color: 'var(--ink)', flexShrink: 0 }} />
           <div style={{ lineHeight: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <div style={{ fontFamily: 'Pacifico, cursive', fontSize: 17, color: 'var(--ink-soft)', lineHeight: 1, marginBottom: 2 }}>the</div>
-            <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 38, color: 'var(--ink)', lineHeight: 0.75 }}>BAKE BOOK</div>
+            <div style={{ fontFamily: 'var(--font-hand)', fontSize: 17, color: 'var(--ink-soft)', lineHeight: 1, marginBottom: 2 }}>the</div>
+            <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 38, color: 'var(--ink)', lineHeight: 0.75 }}>BAKE BOOK</div>
           </div>
         </div>
       </div>
@@ -92,9 +91,9 @@ function App() {
       {/* dropdown menu */}
       {menuOpen && (
         <>
-          <div onClick={() => setMenuOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.4)', zIndex: 140 }} />
-          <div className="menu-dropdown" style={{ position: 'fixed', top: 100, left: 12, right: 12, background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 16, zIndex: 145, overflow: 'hidden', boxShadow: '0 12px 32px -8px rgba(110,80,50,0.3)' }}>
-           {[
+          <div onClick={() => setMenuOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.4)', zIndex: 140 }} />
+          <div className="menu-dropdown" style={{ position: 'fixed', top: 100, left: 12, right: 12, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, zIndex: 145, overflow: 'hidden', boxShadow: '0 12px 32px -8px rgba(47,51,41,0.3)' }}>
+            {[
               { key: 'home', label: 'Home', icon: Logo },
               { key: 'orders', label: 'Orders', icon: IconOrders },
               { key: 'customers', label: 'Customers', icon: IconCustomers },
@@ -108,10 +107,10 @@ function App() {
                 onClick={() => { setTab(item.key); setMenuOpen(false) }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '4px 12px',
-                  fontFamily: 'Hanken Grotesk, sans-serif', fontWeight: 700, fontSize: 15,
+                  fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
                   border: 'none', borderBottom: '1px solid var(--line)', cursor: 'pointer',
                   background: tab === item.key ? 'var(--paper)' : 'transparent',
-                  color: tab === item.key ? 'var(--terracotta)' : 'var(--ink)',
+                  color: tab === item.key ? 'var(--accent)' : 'var(--ink)',
                 }}
               >
                 {item.icon && (
@@ -126,8 +125,8 @@ function App() {
               onClick={() => { supabase.auth.signOut(); setMenuOpen(false) }}
               style={{
                 display: 'block', width: '100%', textAlign: 'left', padding: '14px 18px',
-                fontFamily: 'Hanken Grotesk, sans-serif', fontWeight: 700, fontSize: 15,
-                border: 'none', cursor: 'pointer', background: 'transparent', color: '#B5394F',
+                fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
+                border: 'none', cursor: 'pointer', background: 'transparent', color: 'var(--berry)',
               }}
             >
               Sign out
@@ -136,13 +135,15 @@ function App() {
         </>
       )}
 
-      {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} /></div>}
-      {tab === 'orders' && <div className="tab-content"><SweetSchedule pendingOrderView={pendingOrderView} onOrderViewed={() => setPendingOrderView(null)} /></div>}
-      {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} onViewProject={(projectId) => { setPendingProjectView(projectId); setTab('projects') }} /></div>}
-      {tab === 'projects' && <div className="tab-content"><Projects onNavigate={setTab} onViewOrder={(orderId) => { setPendingOrderView(orderId); setTab('orders') }} pendingProjectView={pendingProjectView} onProjectViewed={() => setPendingProjectView(null)} /></div>}
-      {tab === 'recipes' && <div className="tab-content"><Recipes /></div>}
-      {tab === 'notes' && <div className="tab-content"><Notes /></div>}
-      {tab === 'cakebuilder' && <div className="tab-content"><CakeBuilder /></div>}
+      <Suspense fallback={null}>
+        {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} /></div>}
+        {tab === 'orders' && <div className="tab-content"><SweetSchedule pendingOrderView={pendingOrderView} onOrderViewed={() => setPendingOrderView(null)} /></div>}
+        {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} onViewProject={(projectId) => { setPendingProjectView(projectId); setTab('projects') }} /></div>}
+        {tab === 'projects' && <div className="tab-content"><Projects onNavigate={setTab} onViewOrder={(orderId) => { setPendingOrderView(orderId); setTab('orders') }} pendingProjectView={pendingProjectView} onProjectViewed={() => setPendingProjectView(null)} /></div>}
+        {tab === 'recipes' && <div className="tab-content"><Recipes /></div>}
+        {tab === 'notes' && <div className="tab-content"><Notes /></div>}
+        {tab === 'cakebuilder' && <div className="tab-content"><CakeBuilder /></div>}
+      </Suspense>
     </div>
   )
 }

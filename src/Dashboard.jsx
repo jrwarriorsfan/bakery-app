@@ -6,6 +6,8 @@ import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
+import Icon from './Icon.jsx'
+import CakeSketch from './CakeSketch.jsx'
 
 const pad = (n) => String(n).padStart(2, "0")
 const toKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -31,6 +33,24 @@ const SHORTCUTS = [
   { key: 'notes', label: 'Notes', icon: IconNotes },
 ]
 
+// Counts up from 0 to value over 600ms when the dashboard opens; instant with reduced motion
+function CountUp({ value, format = n => Math.round(n) }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    const dur = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600
+    let raf, start
+    const step = (t) => {
+      start ??= t
+      const p = dur ? Math.min((t - start) / dur, 1) : 1
+      setShown(value * (1 - Math.pow(1 - p, 3)))
+      if (p < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return format(shown)
+}
+
 export default function Dashboard({ onNavigate }) {
   const [orders, setOrders] = useState([])
   const [settings, setSettings] = useState({ bakerName: '', dailyCapacity: 3 })
@@ -46,6 +66,7 @@ export default function Dashboard({ onNavigate }) {
   const [viewPhoto, setViewPhoto] = useState(null)
   const [orderSupplies, setOrderSupplies] = useState([])
   const [cakeBuilds, setCakeBuilds] = useState({})
+  const [nextUpCake, setNextUpCake] = useState(null)
 
   useEffect(() => {
     (async () => {
@@ -140,68 +161,91 @@ export default function Dashboard({ onNavigate }) {
   const itemSummary = (order) =>
     order.items.map(it => `${it.quantity}× ${it.item_name}`).join(', ')
 
-  const statCard = (label, value, color, onClick) => (
-    <div onClick={onClick} style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 16, padding: '16px 18px', cursor: onClick ? 'pointer' : 'default', flex: 1 }}>
-      <div style={{ fontSize: 28, fontFamily: 'Fraunces, serif', fontWeight: 600, color: color || '#33241A' }}>{value}</div>
-      <div style={{ fontSize: 13, color: '#7A6452', marginTop: 2 }}>{label}</div>
-    </div>
+  const statCard = (label, value, color) => (
+    <button type="button" onClick={() => onNavigate('orders')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '12px 16px', cursor: 'pointer', flex: 1, textAlign: 'left', fontFamily: 'inherit' }}>
+      <div style={{ fontSize: 24, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: color || 'var(--ink)' }}><CountUp value={value} /></div>
+      <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{label}</div>
+    </button>
   )
 
+  // the soonest unfinished order (past due first, since orders come sorted by due date)
+  const nextUp = active[0]
+  const nextUpBuildId = nextUp?.items.find(it => it.cake_build_id)?.cake_build_id
+
+  // fetch the cake design for the next-up order so its sketch can sit on the card
+  useEffect(() => {
+    if (!nextUpBuildId) return
+    Promise.all([
+      supabase.from('cake_builds').select('message, toppers').eq('id', nextUpBuildId).single(),
+      supabase.from('cake_tiers').select('*').eq('build_id', nextUpBuildId).order('tier_order'),
+    ]).then(([b, t]) => setNextUpCake(t.data?.length ? { id: nextUpBuildId, ...b.data, tiers: t.data } : null))
+  }, [nextUpBuildId])
+  const cake = nextUpCake?.id === nextUpBuildId ? nextUpCake : null
+  const relDay = (d) => d < today ? 'Past due' : d === today ? 'Today' : d === tom ? 'Tomorrow' : fmtDate(d)
+
   const orderRow = (o) => (
-    <div key={o.id} onClick={() => openOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid #E7D9C5', cursor: 'pointer' }}>
+    <div key={o.id} onClick={() => openOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
       <div style={{ flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>{itemSummary(o) || '—'}</div>
-        <div style={{ fontSize: 13, color: '#7A6452' }}>{o.customer} · {fmtDate(o.due_date)}</div>
+        <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {fmtDate(o.due_date)}</div>
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : '#7A6452' }}>{o.paid ? 'Paid' : 'Unpaid'}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }}>{o.paid ? 'Paid' : 'Unpaid'}</span>
         <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', Done: '#EEF4E7' }[o.status], color: { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }[o.status] }}>{o.status}</span>
       </div>
     </div>
   )
 
   const sectionCard = (label, color, list) => list.length > 0 && (
-    <div style={{ background: '#FFFCF6', border: '1px solid #D9CCB8', borderRadius: 18, padding: '14px 16px', marginBottom: 14 }}>
-      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color, marginBottom: 4 }}>{label}</div>
+    <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '14px 16px', marginBottom: 14 }}>
+      <div style={{ fontSize: 13, fontWeight: 500, color, marginBottom: 4 }}>{label}</div>
       {list.map(orderRow)}
     </div>
   )
 
-  if (loading) return <div style={{ padding: 40, fontFamily: 'Hanken Grotesk, sans-serif', color: '#7A6452' }}>Loading...</div>
+  if (loading) return <div style={{ padding: 40, fontFamily: 'var(--font-ui)', color: 'var(--ink-soft)' }}>Loading…</div>
 
   return (
-    <div style={{ fontFamily: 'Hanken Grotesk, sans-serif', padding: '22px 16px 60px', maxWidth: 760, margin: '0 auto' }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
-        .shortcut-tile { background: #FFFDF8; border: 1px solid #E7D9C5; border-radius: 14px; padding: '14px 10px'; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; flex: 1; min-width: 78px; }
-        .shortcut-tile:active { transform: scale(0.97); }
-      `}</style>
-
-      <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 44, color: 'var(--ink)', lineHeight: 0.9, marginBottom: 4 }}>
+    <div style={{ fontFamily: 'var(--font-ui)', padding: '22px 16px 60px', maxWidth: 760, margin: '0 auto' }}>
+      <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 44, color: 'var(--ink)', lineHeight: 0.9, marginBottom: 4 }}>
         {settings.bakerName || 'The Bake Book'}
       </div>
-      <div style={{ fontFamily: 'Pacifico, cursive', fontSize: 16, color: 'var(--ink-soft)', marginBottom: 22 }}>
+      <div style={{ fontFamily: 'var(--font-hand)', fontSize: 16, color: 'var(--ink-soft)', marginBottom: 22 }}>
         {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
       </div>
 
       {/* stat cards */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
-        {statCard('Active orders', active.length, '#C8643C', () => onNavigate('orders'))}
-        {statCard('Due today', todayOrders.length, todayOrders.length > 0 ? '#B5394F' : '#33241A', () => onNavigate('orders'))}
-        {statCard('Unpaid', unpaid.length, unpaid.length > 0 ? '#D9982E' : '#33241A', () => onNavigate('orders'))}
-        {statCard('Overdue', overdue.length, overdue.length > 0 ? '#B5394F' : '#6F8C57', () => onNavigate('orders'))}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+        {statCard('Due today', todayOrders.length, todayOrders.length > 0 ? 'var(--accent)' : null)}
+        {statCard('This week', active.filter(o => o.due_date <= week).length)}
+        {statCard('Unpaid', unpaid.length, unpaid.length > 0 ? 'var(--gold)' : null)}
       </div>
 
-      {/* order sections */}
-      {sectionCard('Due today', '#C8643C', todayOrders)}
-      {sectionCard('Due tomorrow', '#D9982E', tomorrowOrders)}
-      {sectionCard('Later this week', '#7A6452', weekOrders)}
-      {sectionCard('Past due', '#B5394F', overdue)}
+      {/* next up: the one order to think about first */}
+      {nextUp && (
+        <button type="button" onClick={() => openOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {relDay(nextUp.due_date)}</div>
+            <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 32, lineHeight: 1.1, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
+            <div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>
+              for {nextUp.customer || 'a customer'} · {nextUp.status}{nextUp.price ? ` · $${Number(nextUp.price).toFixed(2)}` : ''}
+            </div>
+          </div>
+          {cake && <CakeSketch tiers={cake.tiers} message={cake.message} toppers={cake.toppers} style={{ width: 96, flexShrink: 0 }} />}
+        </button>
+      )}
+
+      {/* order sections (next up is already shown above) */}
+      {sectionCard('Past due', 'var(--berry)', overdue.filter(o => o !== nextUp))}
+      {sectionCard('Due today', 'var(--accent)', todayOrders.filter(o => o !== nextUp))}
+      {sectionCard('Due tomorrow', 'var(--ink-soft)', tomorrowOrders.filter(o => o !== nextUp))}
+      {sectionCard('Later this week', 'var(--ink-soft)', weekOrders.filter(o => o !== nextUp && o.due_date !== tom))}
 
       {active.length === 0 && (
-        <div style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 18, padding: '40px 20px', textAlign: 'center', color: '#7A6452', marginBottom: 14 }}>
-          <div style={{ fontFamily: 'Fraunces, serif', fontStyle: 'italic', fontSize: 20, color: '#33241A', marginBottom: 6 }}>All clear!</div>
-          <div>No active orders right now.</div>
+        <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '32px 20px', textAlign: 'center', color: 'var(--ink-soft)', marginBottom: 16 }}>
+          <div style={{ fontFamily: 'var(--font-hand)', fontSize: 22, color: 'var(--ink)', marginBottom: 4 }}>Nothing on the calendar</div>
+          <div style={{ marginBottom: 16 }}>A quiet oven. Add the next order when it comes in</div>
+          <button type="button" className="btn-primary" onClick={() => onNavigate('orders')}>+ New order</button>
         </div>
       )}
 
@@ -209,18 +253,15 @@ export default function Dashboard({ onNavigate }) {
 
       {/* shortcuts row */}
       <div style={{ marginTop: 28, marginBottom: 22 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 10 }}>Jump to</div>
+        <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 10 }}>Jump to</div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
           {SHORTCUTS.map(s => (
-            <div key={s.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, flex: 1 }}>
-              <div
-                onClick={() => onNavigate(s.key)}
-                style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, width: '100%', aspectRatio: '1', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-              >
-                <s.icon style={{ width: '100%', height: '100%', color: 'var(--ink)' }} />
-              </div>
-              <div style={{ fontFamily: 'Pacifico, cursive', fontSize: 14, color: 'var(--ink)', textAlign: 'center' }}>{s.label}</div>
-            </div>
+            <button key={s.key} type="button" onClick={() => onNavigate(s.key)} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, flex: 1, minWidth: 0, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
+              <span style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, width: '100%', aspectRatio: '1', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}>
+                <s.icon className="draw" style={{ width: '100%', height: '100%', color: 'var(--ink)' }} />
+              </span>
+              <span style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink)', textAlign: 'center' }}>{s.label}</span>
+            </button>
           ))}
         </div>
       </div>
@@ -229,29 +270,29 @@ export default function Dashboard({ onNavigate }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {/* revenue */}
-        <div onClick={() => onNavigate('orders')} style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 18, padding: '16px 18px', cursor: 'pointer' }}>
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 6 }}>Revenue this month</div>
-          <div style={{ fontSize: 28, fontFamily: 'Fraunces, serif', fontWeight: 600, color: '#6F8C57' }}>${monthlyRevenue.toFixed(2)}</div>
-        </div>
+        <button type="button" onClick={() => onNavigate('orders')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '12px 20px', cursor: 'pointer', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', fontFamily: 'inherit', color: 'var(--ink)' }}>
+          <span style={{ fontSize: 14, color: 'var(--ink-soft)' }}>Paid this month</span>
+          <span style={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>$<CountUp value={monthlyRevenue} format={n => n.toFixed(2)} /></span>
+        </button>
 
         {/* pinned notes */}
         {pinnedNotes.length > 0 && (
-          <div onClick={() => onNavigate('notes')} style={{ background: '#FEF3C7', border: '1px solid #D9982E', borderRadius: 18, padding: '16px 18px', cursor: 'pointer' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#D9982E', marginBottom: 8 }}>📌 Pinned notes</div>
+          <div onClick={() => onNavigate('notes')} style={{ background: '#FEF3C7', border: '1px solid var(--gold)', borderRadius: 16, padding: '16px 18px', cursor: 'pointer' }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--gold)', marginBottom: 8 }}>Pinned notes</div>
             {pinnedNotes.slice(0, 3).map(n => (
-              <div key={n.id} style={{ fontSize: 14, color: '#33241A', padding: '6px 0', borderTop: '1px solid rgba(217,152,46,0.25)' }}>{n.content}</div>
+              <div key={n.id} style={{ fontSize: 14, color: 'var(--ink)', padding: '6px 0', borderTop: '1px solid rgba(217,152,46,0.25)' }}>{n.content}</div>
             ))}
           </div>
         )}
 
         {/* customers with unpaid orders */}
         {unpaidCustomers.length > 0 && (
-          <div onClick={() => onNavigate('customers')} style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 18, padding: '16px 18px', cursor: 'pointer' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 8 }}>Customers with unpaid orders</div>
+          <div onClick={() => onNavigate('customers')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 18px', cursor: 'pointer' }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Customers with unpaid orders</div>
             {unpaidCustomers.slice(0, 5).map((c, i) => (
-              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '6px 0', borderTop: '1px solid #E7D9C5' }}>
+              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
                 <span>{c.name}</span>
-                <span style={{ color: '#7A6452' }}>{c.count} order{c.count > 1 ? 's' : ''}</span>
+                <span style={{ color: 'var(--ink-soft)' }}>{c.count} order{c.count > 1 ? 's' : ''}</span>
               </div>
             ))}
           </div>
@@ -259,14 +300,14 @@ export default function Dashboard({ onNavigate }) {
 
         {/* recent project */}
         {recentProject && (
-          <div onClick={() => onNavigate('projects')} style={{ background: '#FFFDF8', border: '1px solid #E7D9C5', borderRadius: 18, overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14, padding: 14 }}>
+          <div onClick={() => onNavigate('projects')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14, padding: 14 }}>
             {recentProject.photo_url ? (
               <img src={recentProject.photo_url} alt={recentProject.item_name} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 10, flexShrink: 0 }} />
             ) : (
-              <div style={{ width: 56, height: 56, borderRadius: 10, background: '#F4E9D8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0 }}>🎂</div>
+              <div style={{ width: 56, height: 56, borderRadius: 10, background: 'var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0, color: 'var(--ink-soft)' }}><Icon name="cake" size={22} /></div>
             )}
             <div>
-              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 2 }}>Most recent project</div>
+              <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 2 }}>Most recent project</div>
               <div style={{ fontWeight: 600, fontSize: 14 }}>{recentProject.item_name}</div>
             </div>
           </div>
@@ -275,41 +316,42 @@ export default function Dashboard({ onNavigate }) {
 
       {/* full screen photo viewer */}
       {viewPhoto && (
-        <div onClick={() => setViewPhoto(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.85)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'pointer' }}>
+        <div onClick={() => setViewPhoto(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.85)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'pointer' }}>
           <img src={viewPhoto} alt="inspiration full" style={{ maxWidth: '90%', maxHeight: '90%', borderRadius: 12, objectFit: 'contain' }} />
         </div>
       )}
 
       {/* order detail modal */}
       {viewOrder && (
-        <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+        <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
             {viewOrder.inspiration_photo_url && (
               <img src={viewOrder.inspiration_photo_url} alt="inspiration" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: '20px 20px 0 0', cursor: 'pointer' }} onClick={() => setViewPhoto(viewOrder.inspiration_photo_url)} />
             )}
             <div style={{ padding: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                <div style={{ fontFamily: 'Fraunces, serif', fontSize: 22, fontWeight: 600 }}>{viewOrder.customer || 'Order'}</div>
-                <button onClick={() => setViewOrder(null)} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: '#7A6452' }}>✕</button>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: 30, fontWeight: 700 }}>{viewOrder.customer || 'Order'}</div>
+                <button onClick={() => setViewOrder(null)} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close"><Icon name="x" size={20} /></button>
               </div>
-              <div style={{ fontSize: 14, color: '#7A6452', marginBottom: 4 }}>{viewOrder.contact || ''}</div>
-              <div style={{ fontSize: 13, color: '#7A6452', marginBottom: 14 }}>{fmtLong(viewOrder.due_date)}</div>
+              <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>{viewOrder.contact || ''}</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.due_date)}</div>
 
               <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 8 }}>Items</div>
+                <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
                 {viewOrder.items.map(it => {
                   const sub = subcategories.find(s => s.id === it.subcategory_id)
                   const opt = subcategoryOptions.find(o => o.id === it.option_id)
                   const build = it.cake_build_id ? cakeBuilds[it.cake_build_id] : null
                   return (
-                    <div key={it.id} style={{ display: 'flex', flexDirection: 'column', padding: '8px 0', borderTop: '1px solid #E7D9C5', fontSize: 14 }}>
+                    <div key={it.id} style={{ display: 'flex', flexDirection: 'column', padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
                       <span style={{ fontWeight: 600 }}>{it.quantity}× {it.item_name}</span>
-                      {(sub || opt) && <span style={{ fontSize: 12, color: '#7A6452' }}>{[sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
-                      {it.notes && <span style={{ fontSize: 12, color: '#7A6452', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
+                      {(sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
+                      {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
 
                       {build && (
-                        <div style={{ marginTop: 8, background: '#FBF4E9', borderRadius: 10, padding: 10 }}>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: '#C8643C', marginBottom: 6 }}>🎂 Custom cake design</div>
+                        <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="cake" size={14} /> Custom cake design</div>
+                          <CakeSketch tiers={build.tiers} message={build.message} toppers={build.toppers} style={{ maxWidth: 180, margin: '4px auto 10px' }} />
                           {build.tiers.map(t => (
                             <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
                               <div style={{ width: 16, height: 16, borderRadius: 4, background: t.color, flexShrink: 0 }} />
@@ -318,7 +360,7 @@ export default function Dashboard({ onNavigate }) {
                           ))}
                           {build.toppers && <div style={{ fontSize: 13, marginTop: 6 }}><strong>Toppers:</strong> {build.toppers}</div>}
                           {build.message && <div style={{ fontSize: 13, marginTop: 2 }}><strong>Message:</strong> "{build.message}"</div>}
-                          {build.notes && <div style={{ fontSize: 13, marginTop: 2, fontStyle: 'italic', color: '#7A6452' }}>{build.notes}</div>}
+                          {build.notes && <div style={{ fontSize: 13, marginTop: 2, fontStyle: 'italic', color: 'var(--ink-soft)' }}>{build.notes}</div>}
                         </div>
                       )}
                     </div>
@@ -327,25 +369,25 @@ export default function Dashboard({ onNavigate }) {
               </div>
 
               {viewOrder.notes && (
-                <div style={{ fontSize: 14, color: '#7A6452', fontStyle: 'italic', padding: 12, background: '#FBF4E9', borderRadius: 10, marginBottom: 14 }}>{viewOrder.notes}</div>
+                <div style={{ fontSize: 14, color: 'var(--ink-soft)', fontStyle: 'italic', padding: 12, background: 'var(--paper)', borderRadius: 10, marginBottom: 14 }}>{viewOrder.notes}</div>
               )}
 
               {orderSupplies.length > 0 && (
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 8 }}>Supplies needed</div>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Supplies needed</div>
                   {orderSupplies.map(s => (
-                    <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid #E7D9C5', fontSize: 14 }}>
+                    <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
                       <span>{s.supply_name}</span>
-                      {s.quantity && <span style={{ color: '#7A6452' }}>{s.quantity}</span>}
+                      {s.quantity && <span style={{ color: 'var(--ink-soft)' }}>{s.quantity}</span>}
                     </div>
                   ))}
                 </div>
               )}
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : '#7A6452' }}>{viewOrder.paid ? 'Paid' : 'Unpaid'}</span>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : 'var(--ink-soft)' }}>{viewOrder.paid ? 'Paid' : 'Unpaid'}</span>
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', Done: '#EEF4E7' }[viewOrder.status], color: { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }[viewOrder.status] }}>{viewOrder.status}</span>
-                {viewOrder.price && <span style={{ fontSize: 13, color: '#7A6452', alignSelf: 'center' }}>${Number(viewOrder.price).toFixed(2)}</span>}
+                {viewOrder.price && <span style={{ fontSize: 13, color: 'var(--ink-soft)', alignSelf: 'center' }}>${Number(viewOrder.price).toFixed(2)}</span>}
               </div>
             </div>
           </div>

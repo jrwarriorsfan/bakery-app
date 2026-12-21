@@ -2,7 +2,7 @@ export default function IconCustomers(props) {
   return (
     <svg viewBox="0 0 752 1024" xmlns="http://www.w3.org/2000/svg" {...props}>
 
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M417.518707,588.573853 
 	C426.864594,615.345764 436.292206,641.697510 441.708527,669.213196 
@@ -115,7 +115,7 @@ M380.408417,484.266113
 	C392.691711,482.237213 391.616058,482.293030 390.621307,482.473389 
 	C387.517792,483.036133 384.423309,483.648773 380.408417,484.266113 
 z"/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M362.748047,340.012451 
 	C361.368835,325.925232 361.513275,312.264313 361.716309,298.614014 
@@ -127,7 +127,7 @@ M362.748047,340.012451
 	C373.265503,421.818878 373.863586,423.565399 372.495056,424.952240 
 	C371.107544,423.284363 363.721832,358.993500 362.748047,340.012451 
 z"/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M369.978088,248.012207 
 	C373.202698,244.452042 376.683228,241.208008 381.984558,243.217331 
@@ -143,14 +143,14 @@ M374.434052,256.880585
 	C374.535675,248.432556 374.602722,251.975906 374.305542,255.115952 
 	C374.274628,255.442413 374.328735,255.776917 374.434052,256.880585 
 z"/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M374.334473,443.120483 
 	C375.007843,450.228455 375.622467,456.905975 373.490173,463.703247 
 	C370.279938,460.487335 369.826782,442.837982 372.555267,437.874817 
 	C374.546661,438.973877 374.142944,440.941833 374.334473,443.120483 
 z"/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M370.009033,247.969910 
 	C369.307709,248.586334 368.952179,249.688904 367.744781,249.658936 

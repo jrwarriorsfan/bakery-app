@@ -2,7 +2,7 @@ export default function IconProjects(props) {
   return (
     <svg viewBox="0 0 1760 2386" xmlns="http://www.w3.org/2000/svg" {...props}>
 
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M401.000000,705.000000 
 	C401.554657,710.165283 397.766754,708.767700 395.000854,709.009888 
@@ -41,7 +41,7 @@ M401.000000,705.000000
 	C561.007690,710.790161 484.996613,707.942017 408.999481,708.960510 
 	C406.329651,708.996338 403.487946,709.763062 401.000000,708.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M1338.000000,1279.000000 
 	C1343.946167,1268.449707 1341.617188,1256.811279 1340.646362,1246.031860 
@@ -60,7 +60,7 @@ M1338.000000,1279.000000
 	C584.331543,771.303101 537.670837,770.933472 491.000366,770.833313 
 	C477.342896,770.803955 463.650085,772.025818 450.000000,770.500000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M883.000000,1251.000000 
 	C911.638000,1217.641968 940.779541,1184.725708 969.199707,1151.169189 
@@ -88,7 +88,7 @@ M883.000000,1251.000000
 	C468.650421,1648.959473 465.352417,1649.130493 461.973541,1648.085571 
 	C450.259644,1644.462891 449.381409,1643.505737 449.000000,1631.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M1339.000000,1394.000000 
 	C1325.042358,1397.772461 1312.549194,1405.151367 1299.055664,1410.150391 
@@ -103,7 +103,7 @@ M1339.000000,1394.000000
 	C556.033691,1393.885864 501.452057,1402.799194 449.024323,1423.062988 
 	C446.706940,1423.958740 444.431152,1424.675659 442.000000,1425.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M1247.000000,1485.000000 
 	C1229.218140,1488.000854 1212.491089,1494.853638 1195.065796,1499.260254 
@@ -115,7 +115,7 @@ M1247.000000,1485.000000
 	C666.302429,1474.004272 640.645630,1474.937988 615.003052,1475.250854 
 	C578.453979,1475.696533 542.454712,1480.841431 508.000000,1494.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M441.000000,777.000000 
 	C441.180756,835.367920 438.246216,893.675293 436.588013,951.988281 
@@ -123,7 +123,7 @@ M441.000000,777.000000
 	C435.564850,1299.559082 436.258118,1320.335815 436.903503,1341.003052 
 	C437.005219,1344.260132 437.952362,1347.084717 439.000000,1350.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M964.000000,1363.000000 
 	C965.486816,1356.609619 959.707581,1353.955444 956.860718,1350.102905 
@@ -143,21 +143,21 @@ M964.000000,1363.000000
 	C440.091370,1428.651367 438.997253,1433.337158 439.050598,1437.999390 
 	C439.794159,1502.998657 442.050903,1567.982422 441.000000,1633.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M860.000000,1581.500000 
 	C818.200562,1568.802490 775.361450,1561.808472 732.025208,1556.782837 
 	C697.181580,1552.742065 662.591187,1551.629272 628.012085,1558.064819 
 	C618.622803,1559.812256 609.175598,1561.645264 600.500000,1566.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6.000000"
 	d="
 M1243.000000,1551.000000 
 	C1218.757935,1560.917114 1193.385254,1567.098022 1167.970581,1572.870483 
 	C1134.453369,1580.483276 1100.501465,1585.255493 1066.000000,1585.006470 
 	C1059.666870,1584.960815 1053.333374,1585.000000 1047.000000,1585.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5.000000"
 	d="
 M894.000000,862.000000 
 	C863.611511,866.837158 841.542114,883.149170 831.260193,912.092407 

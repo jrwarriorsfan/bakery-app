@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from './supabase'
-import jsPDF from 'jspdf'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
+import Icon from './Icon.jsx'
+import CakeSketch from './CakeSketch.jsx'
 
 // ---- helpers -------------------------------------------------------------
 const pad = (n) => String(n).padStart(2, "0");
@@ -44,7 +45,14 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [customers, setCustomers] = useState([]);
   const [recipes, setRecipes] = useState([]);
   const [search, setSearch] = useState('');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null); // { text, action?: { label, run } }
+  const toastTimer = useRef(null)
+  const showToast = (text, action = null, ms = 2500) => {
+    clearTimeout(toastTimer.current)
+    setToast({ text, action })
+    toastTimer.current = setTimeout(() => setToast(null), ms)
+  }
+  const pendingDelete = useRef(null) // { order, timer }: gone from the screen, not yet from the database
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickName, setQuickName] = useState('');
   const [viewOrder, setViewOrder] = useState(null);
@@ -69,6 +77,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [showCalendar, setShowCalendar] = useState(false)
   const [calendarMonth, setCalendarMonth] = useState(new Date())
   const [calendarSelectedDay, setCalendarSelectedDay] = useState(null)
+  const [formOpen, setFormOpen] = useState(false)
+  const [extras, setExtras] = useState({}) // which optional fields (phone, notes, photo, supplies) are open
+  const [showDone, setShowDone] = useState(false)
+  const [headMenu, setHeadMenu] = useState(false)
 
   const [inspoFile, setInspoFile] = useState(null);
   const [inspoPreview, setInspoPreview] = useState(null);
@@ -120,7 +132,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       }))
       setOrders(mapped)
     } catch (e) {
-      console.error('load error', e)
+      alert("Couldn't load orders. Check your connection and refresh.\n\n" + (e.message || e))
     } finally {
       setLoading(false)
     }
@@ -162,9 +174,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     if (pendingOrderView && orders.length > 0) {
       const order = orders.find(o => o.id === pendingOrderView)
       if (order) {
-        setViewOrder(order)
-        loadOrderSupplies(order.id)
-        loadCakeBuilds(order)
+        openOrderView(order)
         onOrderViewed()
       }
     }
@@ -176,9 +186,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
   const capInfo = (count) => {
     const cap = Math.max(1, settings.dailyCapacity);
-    if (count >= cap) return { level: "full", label: `${count}/${cap} — full` };
-    if (count >= cap - 1) return { level: "filling", label: `${count}/${cap} — almost full` };
-    return { level: "open", label: `${count}/${cap} — open` };
+    if (count >= cap) return { level: "full", label: `${count} of ${cap} booked · full` };
+    if (count >= cap - 1) return { level: "filling", label: `${count} of ${cap} booked` };
+    return { level: "open", label: `${count} of ${cap} booked` };
   };
 
   const formCount = activeCountForDate(form.dueDate, editingId);
@@ -211,15 +221,31 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const linked = allProjects.find(p => p.id === projectId)
     setViewOrderProject(linked)
     setShowProjectPicker(false)
-    setToast('Project linked!')
-    setTimeout(() => setToast(''), 2000)
+    showToast('Project linked')
   }
 
   const unlinkProject = async () => {
     await supabase.from('projects').update({ order_id: null }).eq('id', viewOrderProject.id)
     setViewOrderProject(null)
-    setToast('Project unlinked')
-    setTimeout(() => setToast(''), 2000)
+    showToast('Project unlinked')
+  }
+
+  // open the order details: supplies, cake designs, item photos and any linked project
+  const openOrderView = (o) => {
+    setViewOrder(o)
+    loadOrderSupplies(o.id)
+    loadCakeBuilds(o)
+    const itemIds = o.items.map(it => it.id).filter(Boolean)
+    setViewOrderItemPhotos({})
+    if (itemIds.length > 0) {
+      supabase.from('order_item_photos').select('*').in('order_item_id', itemIds).then(({ data }) => {
+        const byItem = {}
+        ;(data || []).forEach(p => { (byItem[p.order_item_id] ||= []).push(p) })
+        setViewOrderItemPhotos(byItem)
+      })
+    }
+    setViewOrderProject(null)
+    supabase.from('projects').select('*').eq('order_id', o.id).maybeSingle().then(({ data }) => setViewOrderProject(data || null))
   }
 
   const loadCakeBuilds = async (order) => {
@@ -263,8 +289,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       }
       setSelectedIds([])
       setSelectMode(false)
-      setToast(`${selectedIds.length} order${selectedIds.length > 1 ? 's' : ''} marked done!`)
-      setTimeout(() => setToast(''), 2500)
+      showToast(`${selectedIds.length} order${selectedIds.length > 1 ? 's' : ''} marked done`)
     }
   }
 
@@ -284,41 +309,21 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       }
     }
 
-    const loadAllProjects = async () => {
-      const { data } = await supabase.from('projects').select('*').order('project_date', { ascending: false })
-      setAllProjects(data || [])
-    }
-
-    const linkProjectToOrder = async (projectId) => {
-      await supabase.from('projects').update({ order_id: viewOrder.id }).eq('id', projectId)
-      const linked = allProjects.find(p => p.id === projectId)
-      setViewOrderProject(linked)
-      setShowProjectPicker(false)
-      setToast('Project linked!')
-      setTimeout(() => setToast(''), 2000)
-    }
-
-    const unlinkProject = async () => {
-      await supabase.from('projects').update({ order_id: null }).eq('id', viewOrderProject.id)
-      setViewOrderProject(null)
-      setToast('Project unlinked')
-      setTimeout(() => setToast(''), 2000)
-    }
-    await supabase.from('projects').insert({
+    const { error } = await supabase.from('projects').insert({
       item_name: portfolioProjectName,
       customer_name: portfolioOrder.customer || '',
-      project_date: portfolioOrder.due_date || new Date().toISOString().split('T')[0],
+      project_date: portfolioOrder.dueDate || new Date().toISOString().split('T')[0],
       photo_url,
       order_id: portfolioOrder.id,
     })
+    if (error) { alert("Couldn't add it to your projects: " + error.message); return }
 
     setShowPortfolioPrompt(false)
     setPortfolioOrder(null)
     setPortfolioPhoto(null)
     setPortfolioPhotoPreview(null)
     setPortfolioProjectName('')
-    setToast('Added to portfolio!')
-    setTimeout(() => setToast(''), 2500)
+    showToast('Added to portfolio')
   }
 
   // ---- calendar building ----
@@ -353,12 +358,11 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     let inspiration_photo_url = form.inspiration_photo_url || null
     if (inspoFile) {
       const ext = inspoFile.name.split('.').pop()
-      const fileName = `item-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+      const fileName = `inspo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
       const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, inspoFile)
-      if (!uploadError) {
-        const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
-        inspiration_photo_url = data.publicUrl
-      }
+      if (uploadError) { alert("Couldn't upload the photo, so the order wasn't saved. Please try again.\n\n" + uploadError.message); return }
+      const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
+      inspiration_photo_url = data.publicUrl
     }
 
     const orderPayload = {
@@ -377,149 +381,83 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
     if (editingId) {
       const { error } = await supabase.from('orders').update(orderPayload).eq('id', editingId)
-      if (error) { console.log('order update error:', JSON.stringify(error)); return }
-
-      // save existing photos before cascade delete wipes them
-      const existingItemIds = validItems.map(r => r.id).filter(Boolean)
-      const { data: existingPhotos } = existingItemIds.length > 0
-        ? await supabase.from('order_item_photos').select('*').in('order_item_id', existingItemIds)
-        : { data: [] }
-
-      // build a map of which photos the user kept (didn't remove) per original item id
-      const keptPhotoIds = {}
-      validItems.forEach(r => {
-        if (r.id) {
-          keptPhotoIds[r.id] = (r.photos || [])
-            .filter(p => p.id)
-            .map(p => p.id)
-        }
-      })
-
-      await supabase.from('order_items').delete().eq('order_id', editingId)
-      await supabase.from('order_supplies').delete().eq('order_id', editingId)
-
-      // store existing photos temporarily so we can re-insert after new items are created
-      // filter to only ones the user kept
-      const photosToReattach = (existingPhotos || []).filter(p => {
-        const kept = Object.values(keptPhotoIds).flat()
-        return kept.includes(p.id)
-      })
-
-      // now insert new items
-      const { data: reinsertedItems, error: reinsertError } = await supabase
-        .from('order_items')
-        .insert(
-          validItems.map(r => ({
-            order_id: orderId,
-            item_name: r.item_name,
-            quantity: r.quantity || 1,
-            recipe_id: r.recipe_id || null,
-            subcategory_id: r.subcategory_id || null,
-            option_id: r.option_id || null,
-            cake_build_id: r.cake_build_id || null,
-            notes: r.notes || null,
-          }))
-        )
-        .select()
-
-      if (reinsertError) { console.log('reinsert error:', JSON.stringify(reinsertError)); return }
-
-      // re-attach kept photos to their new item IDs
-      for (let i = 0; i < reinsertedItems.length; i++) {
-        const newItem = reinsertedItems[i]
-        const originalRow = validItems[i]
-        const oldItemId = originalRow.id
-
-        // re-insert kept existing photos
-        const keptPhotos = photosToReattach.filter(p => p.order_item_id === oldItemId)
-        for (const p of keptPhotos) {
-          await supabase.from('order_item_photos').insert({
-            order_item_id: newItem.id,
-            photo_url: p.photo_url
-          })
-        }
-
-        // upload new staged photos
-        const newPhotos = (originalRow.photos || []).filter(p => p.file)
-        for (const photo of newPhotos) {
-          const ext = photo.file.name.split('.').pop()
-          const fileName = `item-${newItem.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-          const { error: uploadError } = await supabase.storage
-            .from('order-photos')
-            .upload(fileName, photo.file)
-          if (!uploadError) {
-            const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
-            await supabase.from('order_item_photos').insert({
-              order_item_id: newItem.id,
-              photo_url: data.publicUrl
-            })
-          }
-        }
-      }
-
-      // handle supplies separately since we already deleted them
-      // skip the duplicate insert below for edit case
-      orderId = editingId
+      if (error) { alert("Couldn't save the order: " + error.message); return }
     } else {
       const { data, error } = await supabase.from('orders').insert(orderPayload).select().single()
-      if (error) { console.log('order insert error:', JSON.stringify(error)); return }
+      if (error) { alert("Couldn't save the order: " + error.message); return }
       orderId = data.id
     }
 
-    if (!editingId) {
-      console.log('saving items count:', validItems.length, validItems.map(r => r.item_name))
-      const { data: insertedItems, error: itemsError } = await supabase
-        .from('order_items')
-        .insert(
-          validItems.map(r => ({
-            order_id: orderId,
-            item_name: r.item_name,
-            quantity: r.quantity || 1,
-            recipe_id: r.recipe_id || null,
-            subcategory_id: r.subcategory_id || null,
-            option_id: r.option_id || null,
-            cake_build_id: r.cake_build_id || null,
-            notes: r.notes || null,
-          }))
-        )
-        .select()
+    // Add the new rows before removing the old ones, so a failed save never leaves an order empty.
+    // afterInsert runs while the old rows still exist (used to carry item photos over).
+    const saveChildRows = async (table, rows, afterInsert) => {
+      let keepIds = []
+      if (rows.length > 0) {
+        const { data, error } = await supabase.from(table).insert(rows).select('id')
+        if (error) return error
+        keepIds = data.map(r => r.id)
+        if (afterInsert) await afterInsert(data)
+      }
+      if (!editingId) return null
+      let oldRows = supabase.from(table).delete().eq('order_id', orderId)
+      if (keepIds.length > 0) oldRows = oldRows.not('id', 'in', `(${keepIds.join(',')})`)
+      return (await oldRows).error
+    }
 
-      if (itemsError) { console.log('items insert error:', JSON.stringify(itemsError)); return }
-
-      for (let i = 0; i < insertedItems.length; i++) {
-        const item = insertedItems[i]
-        const originalRow = validItems[i]
-        const newPhotos = (originalRow.photos || []).filter(p => p.file)
-        
-        for (const photo of newPhotos) {
+    // item photos: copy the ones kept from the old item rows, upload the newly staged ones
+    let failedPhotos = 0
+    const attachItemPhotos = async (newItems) => {
+      const oldItemIds = validItems.map(r => r.id).filter(Boolean)
+      const { data: oldPhotos } = oldItemIds.length > 0
+        ? await supabase.from('order_item_photos').select('*').in('order_item_id', oldItemIds)
+        : { data: [] }
+      for (let i = 0; i < newItems.length; i++) {
+        const row = validItems[i]
+        const keptIds = (row.photos || []).filter(p => p.id).map(p => p.id)
+        for (const p of (oldPhotos || []).filter(p => keptIds.includes(p.id))) {
+          await supabase.from('order_item_photos').insert({ order_item_id: newItems[i].id, photo_url: p.photo_url })
+        }
+        for (const photo of (row.photos || []).filter(p => p.file)) {
           const ext = photo.file.name.split('.').pop()
-          const fileName = `item-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-          const { error: uploadError } = await supabase.storage
-            .from('order-photos')
-            .upload(fileName, photo.file)
-          
-          if (!uploadError) {
-            const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
-            await supabase.from('order_item_photos').insert({
-              order_item_id: item.id,
-              photo_url: data.publicUrl
-            })
-          }
+          const fileName = `item-${newItems[i].id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+          const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, photo.file)
+          if (uploadError) { failedPhotos++; continue }
+          const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
+          await supabase.from('order_item_photos').insert({ order_item_id: newItems[i].id, photo_url: data.publicUrl })
         }
       }
     }
 
+    const itemsError = await saveChildRows('order_items',
+      validItems.map(r => ({
+        order_id: orderId,
+        item_name: r.item_name,
+        quantity: r.quantity || 1,
+        recipe_id: r.recipe_id || null,
+        subcategory_id: r.subcategory_id || null,
+        option_id: r.option_id || null,
+        cake_build_id: r.cake_build_id || null,
+        notes: r.notes || null,
+      })),
+      attachItemPhotos
+    )
+    if (failedPhotos > 0) alert(`${failedPhotos} photo${failedPhotos > 1 ? 's' : ''} didn't upload. Open the order and add ${failedPhotos > 1 ? 'them' : 'it'} again.`)
     const validSupplies = supplyRows.filter(s => s.supply_name.trim())
-    if (validSupplies.length > 0) {
-      await supabase.from('order_supplies').insert(
-        validSupplies.map(s => ({ order_id: orderId, supply_name: s.supply_name, quantity: s.quantity }))
-      )
+    const suppliesError = await saveChildRows('order_supplies',
+      validSupplies.map(s => ({ order_id: orderId, supply_name: s.supply_name, quantity: s.quantity }))
+    )
+    if (itemsError || suppliesError) {
+      alert("The order saved, but its items or supplies didn't. Please check it and save again.\n\n" + (itemsError || suppliesError).message)
+      setEditingId(orderId) // a retry updates this order instead of creating a duplicate
+      await loadOrders()
+      return
     }
 
     await loadOrders()
-    setToast(editingId ? 'Order updated!' : 'Order added!')
-    setTimeout(() => setToast(''), 2500)
+    showToast(editingId ? 'Order updated' : 'Order added')
 
+    setFormOpen(false)
+    setExtras({})
     setEditingId(null)
     setForm(blankForm())
     setItemRows([blankItemRow()])
@@ -557,7 +495,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             subcategory_id: it.subcategory_id,
             option_id: it.option_id,
             cake_build_id: it.cake_build_id,
-            cake_build_summary: it.cake_build_id ? '🎂 Custom cake design' : null,
+            cake_build_summary: it.cake_build_id ? 'Custom cake design' : null,
             notes: it.notes || "",
             photos: (photoData || [])
               .filter(p => p.order_item_id === it.id)
@@ -573,6 +511,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     };
 
   const cancelEdit = () => {
+    setFormOpen(false)
+    setExtras({})
     setEditingId(null)
     setForm(blankForm())
     setItemRows([blankItemRow()])
@@ -581,11 +521,46 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setInspoPreview(null)
   };
 
-  const remove = async (id) => {
-    await supabase.from('order_items').delete().eq('order_id', id)
-    await supabase.from('order_supplies').delete().eq('order_id', id)
-    const { error } = await supabase.from('orders').delete().eq('id', id)
-    if (!error) setOrders(prev => prev.filter(o => o.id !== id))
+  // the real delete, run once the undo window has passed
+  const deleteForGood = async (order) => {
+    await supabase.from('order_items').delete().eq('order_id', order.id)
+    await supabase.from('order_supplies').delete().eq('order_id', order.id)
+    const { error } = await supabase.from('orders').delete().eq('id', order.id)
+    if (error) {
+      alert("Couldn't delete the order: " + error.message)
+      setOrders(prev => [...prev, order])
+    }
+  }
+
+  // hide the order now, delete it after 5 seconds unless Undo is tapped
+  const remove = (id) => {
+    const order = orders.find(o => o.id === id)
+    if (!order) return
+    if (pendingDelete.current) { // a second delete finishes the first one right away
+      clearTimeout(pendingDelete.current.timer)
+      deleteForGood(pendingDelete.current.order)
+    }
+    setOrders(prev => prev.filter(o => o.id !== id))
+    const timer = setTimeout(() => { pendingDelete.current = null; deleteForGood(order) }, 5000)
+    pendingDelete.current = { order, timer }
+    showToast('Order deleted', {
+      label: 'Undo',
+      run: () => {
+        clearTimeout(timer)
+        pendingDelete.current = null
+        setOrders(prev => [...prev, order])
+        showToast('Order restored')
+      },
+    }, 5000)
+  }
+
+  // opens Messages with the customer's number and a pickup note filled in
+  const phoneFor = (o) => o.contact || customers.find(c => c.id === o.customer_id)?.phone || ''
+  const pickupText = (o) => {
+    const first = (o.customer || '').split(' ')[0]
+    const what = o.items.map(it => `${it.quantity > 1 ? it.quantity + ' ' : ''}${it.item_name}`).join(', ')
+    const body = `Hi${first ? ' ' + first : ''}, your order${what ? ` (${what})` : ''} is ready for pickup. Thank you, ${settings.bakerName || 'Baking Up Joy'}`
+    return `sms:${phoneFor(o).replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
   }
 
   const cycleStatus = async (id) => {
@@ -618,7 +593,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       })
       .select()
       .single()
-    if (error) { console.log('duplicate order error:', JSON.stringify(error)); return }
+    if (error) { alert("Couldn't duplicate the order: " + error.message); return }
 
     // copy items
     if (order.items.length > 0) {
@@ -645,22 +620,13 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     }
 
     await loadOrders()
-    setToast('Order duplicated!')
-    setTimeout(() => setToast(''), 2500)
+    showToast('Order duplicated')
   }
 
   const togglePaid = async (id) => {
     const order = orders.find(o => o.id === id)
     const { error } = await supabase.from('orders').update({ paid: !order.paid }).eq('id', id)
     if (!error) setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: !o.paid } : o))
-  }
-
-  const clearAll = async () => {
-    if (!confirm("Delete all orders? This can't be undone.")) return
-    await supabase.from('order_items').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await supabase.from('order_supplies').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    const { error } = await supabase.from('orders').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    if (!error) setOrders([])
   }
 
   // ---- grouping + search (search matches customer or any item name) ----
@@ -687,6 +653,40 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
   const today = todayStr();
   const tomorrow = toKey(new Date(new Date().setDate(new Date().getDate() + 1)));
+  const weekEnd = toKey(new Date(new Date().setDate(new Date().getDate() + 6)));
+
+  // Split the date groups into sections: active this week (incl. past due), active later, and done.
+  const sections = useMemo(() => {
+    const pick = (keep) => grouped
+      .map(g => ({ date: g.date, items: g.items.filter(keep) }))
+      .filter(g => g.items.length > 0)
+    const active = pick(o => o.status !== 'Done')
+    return {
+      week: active.filter(g => g.date <= weekEnd),
+      later: active.filter(g => g.date > weekEnd),
+      done: pick(o => o.status === 'Done').reverse(), // most recent first
+    }
+  }, [grouped, weekEnd]);
+  const countOf = (groups) => groups.reduce((n, g) => n + g.items.length, 0)
+
+  // ---- progressive form: each step opens once the one before it is filled ----
+  const showForm = formOpen || !!editingId
+  const hasCustomer = !!(form.customer_id || form.customer || editingId)
+  const validItemRows = itemRows.filter(r => r.item_name.trim())
+  const stage = !hasCustomer ? 1 : (validItemRows.length === 0 && !editingId) ? 2 : 3
+  const extraHasData = {
+    phone: !!form.contact,
+    notes: !!form.notes,
+    photo: !!(inspoPreview || form.inspiration_photo_url),
+    supplies: supplyRows.some(s => s.supply_name.trim()),
+  }
+  const extraOn = (key) => extras[key] ?? extraHasData[key]
+  const formSummary = [
+    form.customer?.split(' ')[0],
+    validItemRows.length ? `${validItemRows[0].quantity}× ${validItemRows[0].item_name}${validItemRows.length > 1 ? ` +${validItemRows.length - 1}` : ''}` : '',
+    form.dueDate ? parseKey(form.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '',
+    form.price ? `$${Number(form.price).toFixed(2)}` : '',
+  ].filter(Boolean).join(' · ')
 
   const itemSummary = (order) =>
     order.items.map(it => {
@@ -710,6 +710,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       })
     }
     
+      const { default: jsPDF } = await import('jspdf') // loaded only when exporting
       const doc = new jsPDF()
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(20)
@@ -791,47 +792,153 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
       doc.save(`orders-${today}.pdf`)
     }
+
+  // One day of orders; used by the This week, Coming up and Done sections.
+  const renderDay = ({ date, items }) => {
+    const active = items.filter((o) => o.status !== "Done").length;
+    const cap = capInfo(active);
+    const isPast = date < today;
+    return (
+      <div className="ss-day" key={date}>
+        <div className="ss-day-head">
+          <span className="ss-day-name">
+            {fmtLong(date)}
+            {date === today && <span className="tag">Today</span>}
+            {date === tomorrow && <span className="tag" style={{ background: 'var(--gold)' }}>Tomorrow</span>}
+            {isPast && active > 0 && <span className="tag past">Past due</span>}
+          </span>
+          {active > 0 && !isPast && (
+            <span className={`ss-pill lv-${cap.level}`}>
+              <span className="ss-dot" /> {cap.label}
+            </span>
+          )}
+        </div>
+        <div className="ss-card">
+          {items.map((o) => (
+            <div
+              className={`ss-order ${o.status === "Done" ? "done" : ""}`}
+              key={o.id}
+              onClick={() => selectMode ? toggleSelect(o.id) : openOrderView(o)}
+            >
+              {selectMode && (
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(o.id)}
+                  onChange={() => toggleSelect(o.id)}
+                  onClick={e => e.stopPropagation()}
+                  style={{ width: 20, height: 20, marginTop: 6, flexShrink: 0 }}
+                />
+              )}
+              <div className="qty">{o.items.reduce((sum, it) => sum + it.quantity, 0)}×</div>
+              <div className="body">
+                <div className="item">{itemSummary(o) || "—"}</div>
+                <div className="who">
+                  {o.customer || "—"}{o.contact ? ` · ${o.contact}` : ""}
+                </div>
+                {o.notes && <div className="notes">{o.notes}</div>}
+              </div>
+              <div className="rowend" onClick={e => e.stopPropagation()}>
+                <button className={`ss-status st-${o.status}`}
+                  onClick={() => cycleStatus(o.id)} title="Tap to change">
+                  {o.status === "Done" && <svg className="pencil-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7" /></svg>}
+                  {o.status}
+                </button>
+                <button className="ss-status" style={{ background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }} onClick={() => togglePaid(o.id)} title="Toggle paid">
+                  {o.paid ? 'Paid' : 'Unpaid'}
+                </button>
+                {phoneFor(o) && <a className="ss-icon" href={pickupText(o)} title="Text ready for pickup" aria-label="Text customer that the order is ready"><Icon name="message" /></a>}
+                <button className="ss-icon" onClick={() => duplicateOrder(o)} title="Duplicate" aria-label="Duplicate order"><Icon name="copy" /></button>
+                <button className="ss-icon" onClick={() => startEdit(o)} title="Edit" aria-label="Edit order"><Icon name="edit" /></button>
+                <button className="ss-icon danger" onClick={() => remove(o.id)} title="Delete" aria-label="Delete order"><Icon name="trash" /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="ss-root">
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
 
         .ss-root{
-          --paper:#FBF4E9; --card:#FFFDF8; --ink:#33241A; --ink-soft:#7A6452;
-          --line:#E7D9C5; --berry:#B5394F; --terra:#C8643C; --amber:#D9982E;
-          --sage:#6F8C57; --shadow:rgba(110,80,50,.16);
-          font-family:'Hanken Grotesk',sans-serif; color:var(--ink);
-          background:
-            radial-gradient(140% 90% at 12% -10%, #FCEFDC 0%, transparent 55%),
-            radial-gradient(120% 80% at 100% 0%, #F7E7E9 0%, transparent 45%),
-            var(--paper);
+          --terra:var(--accent); --amber:var(--gold);
+          font-family:var(--font-ui); color:var(--ink);
+          background:var(--paper);
           min-height:100%; width:100%; padding:22px 16px 60px; box-sizing:border-box;
         }
         .ss-wrap{max-width:760px;width:100%;margin:0 auto;box-sizing:border-box;}
         .ss-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:4px;}
-        .ss-title{font-family:'Fraunces',serif;font-weight:600;font-size:34px;line-height:1;letter-spacing:-.01em;margin:0;}
-        .ss-title .em{font-style:italic;color:var(--terra);}
+        .ss-title{font-family:var(--font-title);font-weight:700;font-size:44px;line-height:1;margin:0;}
+        .ss-title .em{font-style:italic;color:var(--accent);}
         .ss-sub{color:var(--ink-soft);font-size:14px;margin:6px 0 18px;}
         .ss-gear{border:1px solid var(--line);background:var(--card);border-radius:50px;
           padding:8px 14px;font-size:13px;font-weight:600;color:var(--ink-soft);cursor:pointer;
           font-family:inherit;white-space:nowrap;}
-        .ss-gear:hover{color:var(--ink);border-color:var(--terra);}
+        .ss-gear:hover{color:var(--ink);border-color:var(--accent);}
         .ss-search{width:100%;box-sizing:border-box;font-family:inherit;font-size:15px;border:1px solid var(--line);
           border-radius:12px;padding:10px 14px;outline:none;background:var(--card);color:var(--ink);margin-bottom:18px;}
         .ss-card{background:var(--card);border:1px solid var(--line);border-radius:18px;
           box-shadow:0 8px 24px -16px var(--shadow);}
         .ss-form{padding:18px;margin-bottom:26px;}
-        .ss-form h2{font-family:'Fraunces',serif;font-weight:600;font-size:18px;margin:0 0 14px;}
+        .ss-form h2{font-family:var(--font-title);font-weight:700;font-size:26px;margin:0 0 14px;}
         .ss-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
         .ss-field{display:flex;flex-direction:column;gap:5px;min-width:0;}
         .ss-field.full{grid-column:1 / -1;}
-        .ss-field label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);}
+        .ss-field label{font-size:13px;font-weight:500;color:var(--ink-soft);}
+        .ss-new{width:100%;display:flex;align-items:center;gap:12px;padding:16px 20px;margin-bottom:28px;
+          font-family:inherit;font-size:15px;font-weight:600;color:var(--ink);cursor:pointer;text-align:left;
+          transition:border-color 150ms var(--ease);}
+        .ss-new:hover{border-color:var(--accent);}
+        .ss-new:active{transform:scale(.99);}
+        .ss-new .plus{width:32px;height:32px;border-radius:8px;background:var(--accent);color:#fff;
+          display:flex;align-items:center;justify-content:center;flex:none;}
+        .ss-form-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
+        .ss-form-head h2{margin:0;}
+        .ss-form{animation:ssIn 300ms var(--ease);}
+        .ss-step{display:grid;grid-template-rows:0fr;opacity:0;transform:translateY(-6px);
+          transition:grid-template-rows 360ms var(--ease),opacity 240ms var(--ease),transform 360ms var(--ease);}
+        .ss-step>div{overflow:hidden;min-height:0;padding:3px;margin:-3px;}
+        .ss-step.on{grid-template-rows:1fr;opacity:1;transform:none;}
+        .ss-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
+        .ss-chip{display:inline-flex;align-items:center;gap:6px;font-family:inherit;font-size:13px;color:var(--ink-soft);
+          background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;
+          transition:background-color 150ms var(--ease),color 150ms var(--ease),border-color 150ms var(--ease);}
+        .ss-chip:hover{color:var(--ink);}
+        .ss-chip.on{background:var(--paper);color:var(--ink);border-color:var(--accent);}
+        .ss-extra{margin-top:12px;animation:ssIn 300ms var(--ease);}
+        .ss-submit{display:flex;align-items:center;gap:8px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line);}
+        .ss-summary{flex:1;min-width:0;font-size:13px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+        .ss-section{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:8px 4px 12px;
+          width:calc(100% - 8px);background:none;border:none;padding:0;color:var(--ink);font-family:inherit;text-align:left;}
+        .ss-section h2{font-family:var(--font-title);font-weight:700;font-size:30px;margin:0;line-height:1;}
+        .ss-section .count{font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:4px;}
+        button.ss-section{cursor:pointer;}
+        button.ss-section svg{transition:transform 200ms var(--ease);}
+        button.ss-section[aria-expanded="true"] svg{transform:rotate(180deg);}
+        .ss-quiet{font-family:var(--font-hand);font-size:20px;color:var(--ink-soft);margin:0 4px 24px;}
+        .ss-menu{position:relative;}
+        .ss-menu-pop{position:absolute;right:0;top:calc(100% + 6px);background:var(--card);border:1px solid var(--line);
+          border-radius:12px;box-shadow:0 8px 24px -12px var(--shadow);padding:4px;min-width:170px;z-index:5;
+          animation:ssMenu 180ms var(--ease);}
+        .ss-menu-pop button{display:block;width:100%;text-align:left;background:none;border:none;border-radius:8px;
+          padding:8px 12px;font-family:inherit;font-size:14px;color:var(--ink);cursor:pointer;}
+        .ss-menu-pop button:hover{background:var(--paper);}
+        @keyframes ssIn{from{opacity:0;transform:translateY(-6px);}}
+        @keyframes ssMenu{from{opacity:0;transform:translateY(-4px);}}
+        @keyframes toastIn{from{opacity:0;transform:translate(-50%,12px);}}
+        .ss-toast{animation:toastIn 260ms var(--ease);}
+        @media (prefers-reduced-motion:reduce){
+          .ss-step,.ss-chip,button.ss-section svg{transition:none;}
+          .ss-form,.ss-extra,.ss-menu-pop,.ss-toast{animation:none;}
+        }
         .ss-field input,.ss-field textarea,.ss-field select{
           font-family:inherit;font-size:15px;color:var(--ink);background:#fff;
           border:1px solid var(--line);border-radius:11px;padding:10px 12px;outline:none;
           width:100%;box-sizing:border-box;max-width:100%;}
         .ss-field input[type="date"]{width:100%;box-sizing:border-box;max-width:100%;min-width:0;}
-        .ss-field input:focus,.ss-field textarea:focus,.ss-field select:focus{border-color:var(--terra);box-shadow:0 0 0 3px rgba(200,100,60,.12);}
+        .ss-field input:focus,.ss-field textarea:focus,.ss-field select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,116,70,.12);}
         .ss-field textarea{resize:vertical;min-height:46px;}
         .ss-item-row{display:flex;gap:8px;margin-bottom:8px;align-items:center;width:100%;box-sizing:border-box;}
         .ss-item-row select{flex:2;font-family:inherit;font-size:14px;border:1px solid var(--line);border-radius:9px;padding:8px 10px;outline:none;box-sizing:border-box;min-width:0;}
@@ -847,45 +954,40 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         .lv-full{background:#FBE6E6;color:#8E2433;} .lv-full .ss-dot{background:var(--berry);}
         .ss-actions{display:flex;gap:10px;margin-top:14px;}
         .ss-btn{font-family:inherit;font-weight:700;font-size:14px;border-radius:11px;padding:11px 18px;cursor:pointer;border:none;}
-        .ss-btn-primary{background:var(--terra);color:#fff;box-shadow:0 6px 16px -8px rgba(200,100,60,.8);}
-        .ss-btn-primary:hover{background:#b9572f;}
+        .ss-btn-primary{background:var(--accent);color:#fff;box-shadow:0 6px 16px -8px rgba(90,116,70,.8);}
+        .ss-btn-primary:hover{background:var(--accent-hover);}
         .ss-btn-ghost{background:transparent;color:var(--ink-soft);border:1px solid var(--line);}
         .ss-btn-ghost:hover{color:var(--ink);}
         .ss-day{margin-bottom:18px;}
         .ss-day-head{display:flex;align-items:center;gap:10px;margin:0 4px 8px;}
-        .ss-day-name{font-family:'Fraunces',serif;font-weight:600;font-size:17px;}
-        .ss-day-name .tag{font-family:'Hanken Grotesk';font-size:11px;font-weight:700;
-          background:var(--terra);color:#fff;padding:2px 8px;border-radius:50px;margin-left:8px;vertical-align:middle;}
+        .ss-day-name{font-family:var(--font-title);font-weight:700;font-size:24px;}
+        .ss-day-name .tag{font-family:var(--font-ui);font-size:11px;font-weight:700;
+          background:var(--accent);color:#fff;padding:2px 8px;border-radius:50px;margin-left:8px;vertical-align:middle;}
         .ss-day-name .tag.past{background:var(--berry);}
         .ss-pill{margin-left:auto;font-size:12px;font-weight:700;padding:4px 11px;border-radius:50px;
           display:inline-flex;align-items:center;gap:6px;}
         .ss-order{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-top:1px solid var(--line);cursor:pointer;}
         .ss-order:first-child{border-top:none;}
-        .ss-order .qty{font-family:'Fraunces',serif;font-weight:600;font-size:15px;
-          background:#F4E9D8;border-radius:9px;min-width:34px;height:34px;display:flex;align-items:center;justify-content:center;flex:none;}
+        .ss-order .qty{font-family:var(--font-ui);font-weight:600;font-size:15px;font-variant-numeric:tabular-nums;
+          background:var(--paper);border:1px solid var(--line);border-radius:8px;min-width:34px;height:34px;display:flex;align-items:center;justify-content:center;flex:none;}
         .ss-order .body{flex:1;min-width:0;}
         .ss-order .item{font-weight:600;font-size:15px;}
         .ss-order .who{font-size:13px;color:var(--ink-soft);}
         .ss-order .notes{font-size:13px;color:var(--ink-soft);margin-top:3px;font-style:italic;}
-        .ss-order .rowend{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:170px;}        .ss-status{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+        .ss-order .rowend{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:170px;}        .ss-status{font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;
           border:none;cursor:pointer;font-family:inherit;border-radius:50px;padding:5px 11px;}
         .st-New{background:#FBE6E6;color:#8E2433;} .st-Confirmed{background:#E7EEF6;color:#2D4F77;}
         .st-Baking{background:#FCF0D9;color:#8A5B12;} .st-Done{background:#EEF4E7;color:#46612F;}
-        .ss-icon{border:none;background:transparent;cursor:pointer;color:var(--ink-soft);font-size:15px;padding:4px 6px;border-radius:8px;font-family:inherit;}
-        .ss-icon:hover{background:#F1E6D6;color:var(--ink);}
+        .ss-icon{border:none;background:transparent;cursor:pointer;color:var(--ink-soft);padding:6px;border-radius:8px;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;transition:background-color 150ms var(--ease),color 150ms var(--ease);}
+        .ss-icon.danger{margin-left:8px;}
+        .ss-icon.danger:hover{color:var(--berry);}
+        .ss-icon:hover{background:var(--paper);color:var(--ink);}
         .done .item,.done .who{text-decoration:line-through;opacity:.55;}
         .ss-empty{text-align:center;color:var(--ink-soft);padding:40px 20px;}
-        .ss-empty .big{font-family:'Fraunces',serif;font-style:italic;font-size:20px;color:var(--ink);margin-bottom:6px;}
+        .ss-empty .big{font-family:var(--font-hand);font-size:22px;color:var(--ink);margin-bottom:6px;}
         .ss-settings{padding:18px;margin-bottom:26px;border-style:dashed;}
         .ss-settings .row{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
         .ss-settings input{width:64px;}
-        .ss-clear{background:transparent;color:var(--berry);border:1px solid #EBC6CB;border-radius:11px;
-          padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;}
-        @keyframes popIn {
-          0% { opacity: 0; transform: scale(0.95); }
-          60% { transform: scale(1.02); }
-          100% { opacity: 1; transform: scale(1); }
-        }
         @media(max-width:520px){
           .ss-grid{grid-template-columns:1fr;}
           .ss-title{font-size:28px;}
@@ -900,39 +1002,44 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       <div className="ss-wrap">
 
         {toast && (
-          <div style={{
+          <div className="ss-toast" role="status" style={{
             position: 'fixed', bottom: 80, left: '50%', transform: 'translateX(-50%)',
-            background: '#33241A', color: '#fff', borderRadius: 50, padding: '10px 20px',
-            fontSize: 13, fontWeight: 700, zIndex: 300, whiteSpace: 'nowrap',
+            background: 'var(--ink)', color: '#fff', borderRadius: 50, padding: toast.action ? '6px 6px 6px 20px' : '10px 20px',
+            fontSize: 13, fontWeight: 700, zIndex: 300, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 12,
             boxShadow: '0 4px 16px rgba(0,0,0,0.2)'
           }}>
-            {toast}
+            {toast.text}
+            {toast.action && (
+              <button type="button" onClick={toast.action.run} style={{ background: 'rgba(255,255,255,0.14)', color: '#fff', border: 'none', borderRadius: 50, padding: '6px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                {toast.action.label}
+              </button>
+            )}
           </div>
         )}
 
         {viewPhoto && (
-          <div onClick={() => setViewPhoto(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.85)', zIndex: 350, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'pointer' }}>
+          <div onClick={() => setViewPhoto(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.85)', zIndex: 350, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'pointer' }}>
             <img src={viewPhoto} alt="inspiration full" style={{ maxWidth: '90%', maxHeight: '90%', borderRadius: 12, objectFit: 'contain' }} />
           </div>
         )}
 
         {selectMode && selectedIds.length > 0 && (
-          <div style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: '#33241A', borderRadius: 50, padding: '10px 10px 10px 18px', display: 'flex', alignItems: 'center', gap: 12, zIndex: 300, boxShadow: '0 8px 24px rgba(0,0,0,0.3)' }}>
+          <div style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ink)', borderRadius: 50, padding: '10px 10px 10px 18px', display: 'flex', alignItems: 'center', gap: 12, zIndex: 300, boxShadow: '0 8px 24px rgba(0,0,0,0.3)' }}>
             <span style={{ color: '#fff', fontSize: 13, fontWeight: 700 }}>{selectedIds.length} selected</span>
-            <button onClick={markSelectedDone} style={{ background: '#6F8C57', color: '#fff', border: 'none', borderRadius: 50, padding: '8px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+            <button onClick={markSelectedDone} style={{ background: 'var(--sage)', color: '#fff', border: 'none', borderRadius: 50, padding: '8px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
               Mark Done
             </button>
           </div>
         )}
 
         {showPortfolioPrompt && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div style={{ background: '#FFFDF8', borderRadius: 20, padding: 24, width: '100%', maxWidth: 480 }}>
-              <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 28, color: 'var(--ink)', marginBottom: 4 }}>Add to Portfolio?</div>
-              <p style={{ fontFamily: 'Pacifico, cursive', fontSize: 13, color: 'var(--ink-soft)', margin: '0 0 18px' }}>save this finished cake to your projects</p>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div style={{ background: 'var(--card)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 480 }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 28, color: 'var(--ink)', marginBottom: 4 }}>Add to your projects?</div>
+              <p style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink-soft)', margin: '0 0 18px' }}>save this finished cake to your projects</p>
 
               <div style={{ marginBottom: 12 }}>
-                <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', display: 'block', marginBottom: 6 }}>Project name</label>
+                <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', display: 'block', marginBottom: 6 }}>Project name</label>
                 <input
                   value={portfolioProjectName}
                   onChange={e => setPortfolioProjectName(e.target.value)}
@@ -941,12 +1048,12 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               </div>
 
               <div style={{ marginBottom: 18 }}>
-                <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', display: 'block', marginBottom: 6 }}>Finished photo (optional)</label>
+                <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', display: 'block', marginBottom: 6 }}>Finished photo (optional)</label>
                 {portfolioPhotoPreview && (
                   <img src={portfolioPhotoPreview} alt="preview" style={{ width: '100%', maxHeight: 160, objectFit: 'cover', borderRadius: 12, marginBottom: 8 }} />
                 )}
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: '#7A6452', cursor: 'pointer' }}>
-                  📷 {portfolioPhotoPreview ? 'Change photo' : 'Add photo'}
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer' }}>
+                  <Icon name="camera" /> {portfolioPhotoPreview ? 'Change photo' : 'Add photo'}
                   <input
                     type="file"
                     accept="image/*"
@@ -964,7 +1071,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               <div style={{ display: 'flex', gap: 10 }}>
                 <button
                   onClick={savePortfolioProject}
-                  style={{ flex: 1, background: 'var(--terracotta)', color: '#fff', border: 'none', borderRadius: 11, padding: '12px 18px', fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 20, cursor: 'pointer' }}
+                  style={{ flex: 1, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 11, padding: '12px 18px', fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 20, cursor: 'pointer' }}
                 >
                   Add to Portfolio
                 </button>
@@ -980,11 +1087,11 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         )}
 
         {showProjectPicker && (
-          <div onClick={() => setShowProjectPicker(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}>
+          <div onClick={() => setShowProjectPicker(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 24, color: 'var(--ink)' }}>Link a Project</div>
-                <button onClick={() => setShowProjectPicker(false)} style={{ background: 'transparent', border: 'none', fontSize: 18, cursor: 'pointer', color: '#7A6452' }}>✕</button>
+                <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 24, color: 'var(--ink)' }}>Link a project</div>
+                <button onClick={() => setShowProjectPicker(false)} style={{ background: 'transparent', border: 'none', fontSize: 18, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close"><Icon name="x" size={20} /></button>
               </div>
               <input
                 value={projectSearchTerm}
@@ -1009,7 +1116,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                       )}
                       <div>
                         <div style={{ fontSize: 14, fontWeight: 600 }}>{p.item_name}</div>
-                        <div style={{ fontSize: 12, color: '#7A6452' }}>{p.customer_name}</div>
+                        <div style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{p.customer_name}</div>
                       </div>
                     </div>
                   ))}
@@ -1019,8 +1126,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         )}
 
         {showCalendar && (
-          <div onClick={() => { setShowCalendar(false); setCalendarSelectedDay(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto' }}>
+          <div onClick={() => { setShowCalendar(false); setCalendarSelectedDay(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto' }}>
               
               {/* header with month nav */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
@@ -1028,7 +1135,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}
                   style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
                 >‹</button>
-                <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 28, color: 'var(--ink)' }}>
+                <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 28, color: 'var(--ink)' }}>
                   {calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
                 </div>
                 <button
@@ -1070,14 +1177,14 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                         justifyContent: 'center',
                         borderRadius: 10,
                         background: bg,
-                        border: isToday ? '2px solid var(--terracotta)' : '1px solid transparent',
+                        border: isToday ? '2px solid var(--accent)' : '1px solid transparent',
                         cursor: count > 0 ? 'pointer' : 'default',
                         position: 'relative',
                       }}
                     >
                       <div style={{ fontSize: 13, fontWeight: isToday ? 700 : 500, color: 'var(--ink)' }}>{day.getDate()}</div>
                       {count > 0 && (
-                        <div style={{ fontSize: 10, fontWeight: 700, color: count >= 3 ? '#fff' : 'var(--terracotta)' }}>{count}</div>
+                        <div style={{ fontSize: 10, fontWeight: 700, color: count >= 3 ? '#fff' : 'var(--accent)' }}>{count}</div>
                       )}
                     </div>
                   )
@@ -1088,15 +1195,15 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               {calendarSelectedDay && (
                 <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                    <div style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 22, color: 'var(--ink)' }}>
+                    <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 22, color: 'var(--ink)' }}>
                       {calendarSelectedDay.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
                     </div>
-                    <button onClick={() => setCalendarSelectedDay(null)} style={{ background: 'transparent', border: 'none', fontSize: 16, cursor: 'pointer', color: '#7A6452' }}>✕</button>
+                    <button onClick={() => setCalendarSelectedDay(null)} style={{ background: 'transparent', border: 'none', fontSize: 16, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close day"><Icon name="x" /></button>
                   </div>
                   {ordersByDate(calendarSelectedDay).map(o => (
                     <div
                       key={o.id}
-                      onClick={() => { setViewOrder(o); loadOrderSupplies(o.id); loadCakeBuilds(o); setShowCalendar(false); setCalendarSelectedDay(null) }}
+                      onClick={() => { openOrderView(o); setShowCalendar(false); setCalendarSelectedDay(null) }}
                       style={{ padding: '10px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}
                     >
                       <div style={{ fontWeight: 600, fontSize: 14 }}>{o.customer || '—'}</div>
@@ -1109,23 +1216,28 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         )}
         {viewOrder && (
-          <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+          <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
               {viewOrder.inspiration_photo_url && (
                 <img src={viewOrder.inspiration_photo_url} alt="inspiration" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: '20px 20px 0 0', cursor: 'pointer' }} onClick={() => setViewPhoto(viewOrder.inspiration_photo_url)} />
               )}
               <div style={{ padding: 20 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                  <div style={{ fontFamily: 'Fraunces, serif', fontSize: 22, fontWeight: 600 }}>{viewOrder.customer || 'Order'}</div>
-                  <button onClick={() => setViewOrder(null)} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink-soft)' }}>✕</button>
+                  <div style={{ fontFamily: 'var(--font-title)', fontSize: 30, fontWeight: 700 }}>{viewOrder.customer || 'Order'}</div>
+                  <button onClick={() => setViewOrder(null)} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close"><Icon name="x" size={20} /></button>
                 </div>
                 <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>
                   {viewOrder.contact || ''}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.dueDate)}</div>
+                {phoneFor(viewOrder) && (
+                  <a href={pickupText(viewOrder)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none', marginBottom: 16 }}>
+                    <Icon name="message" /> Text: ready for pickup
+                  </a>
+                )}
 
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
                   {viewOrder.items.map(it => {
                     const sub = subcategories.find(s => s.id === it.subcategory_id)
                     const opt = subcategoryOptions.find(o => o.id === it.option_id)
@@ -1145,7 +1257,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                                 src={p.photo_url}
                                 alt="inspiration"
                                 onClick={() => setViewPhoto(p.photo_url)}
-                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid #E7D9C5', flexShrink: 0 }}
+                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid var(--line)', flexShrink: 0 }}
                               />
                             ))}
                           </div>
@@ -1153,7 +1265,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
                         {build && (
                           <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
-                            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--terra)', marginBottom: 6 }}>🎂 Custom cake design</div>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="cake" size={14} /> Custom cake design</div>
+                          <CakeSketch tiers={build.tiers} message={build.message} toppers={build.toppers} style={{ maxWidth: 180, margin: '4px auto 10px' }} />
                             {build.tiers.map(t => (
                               <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
                                 <div style={{ width: 16, height: 16, borderRadius: 4, background: t.color, flexShrink: 0 }} />
@@ -1171,21 +1284,21 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 </div>
 
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--ink-soft)', marginBottom: 8 }}>Portfolio Project</div>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Portfolio Project</div>
                   {viewOrderProject ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: 'var(--paper)', borderRadius: 10, border: '1px solid var(--line)' }}>
                       {viewOrderProject.photo_url && (
                         <img src={viewOrderProject.photo_url} alt={viewOrderProject.item_name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
                       )}
                       <div style={{ flex: 1, fontSize: 13 }}>{viewOrderProject.item_name}</div>
-                      <button onClick={unlinkProject} style={{ background: 'transparent', border: 'none', color: '#B5394F', fontSize: 12, cursor: 'pointer' }}>Unlink</button>
+                      <button onClick={unlinkProject} style={{ background: 'transparent', border: 'none', color: 'var(--berry)', fontSize: 12, cursor: 'pointer' }}>Unlink</button>
                     </div>
                   ) : (
                     <button
                       onClick={() => { loadAllProjects(); setShowProjectPicker(true) }}
                       style={{ background: 'transparent', border: '1px dashed var(--line)', borderRadius: 10, padding: '10px 14px', fontFamily: 'inherit', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer', width: '100%' }}
                     >
-                      🎂 Link to an existing project
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="cake" /> Link to an existing project</span>
                     </button>
                   )}
                 </div>
@@ -1196,7 +1309,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
                 {orderSupplies.length > 0 && (
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--ink-soft)', marginBottom: 8 }}>Supplies needed</div>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Supplies needed</div>
                     {orderSupplies.map(s => (
                       <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
                         <span>{s.supply_name}</span>
@@ -1217,8 +1330,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         )}
 
         {cakeBuilderFor && (
-          <div onClick={() => setCakeBuilderFor(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(51,36,26,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: '#FFFDF8', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 20 }}>
+          <div onClick={() => setCakeBuilderFor(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 20 }}>
               <CakeBuilder
                 embedded
                 onUse={(build) => {
@@ -1232,27 +1345,40 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         )}
 
-        <div className="ss-head" style={{ position: 'sticky', top: 100, zIndex: 120, background: 'var(--paper)', paddingTop: 8, paddingBottom: 10, marginBottom: 0, marginLeft: -16, marginRight: -16, paddingLeft: 16, paddingRight: 16, flexWrap: 'wrap', borderBottom: '1px solid var(--line)', boxShadow: '0 4px 12px -8px rgba(110,80,50,0.3)', position: 'sticky' }}>
+        <div className="ss-head" style={{ position: 'sticky', top: 100, zIndex: 120, background: 'var(--paper)', paddingTop: 8, paddingBottom: 10, marginBottom: 0, marginLeft: -16, marginRight: -16, paddingLeft: 16, paddingRight: 16, flexWrap: 'wrap', borderBottom: '1px solid var(--line)', boxShadow: '0 4px 12px -8px rgba(47,51,41,0.3)', position: 'sticky' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ width: 36, height: 36, position: 'relative', flexShrink: 0 }}>
-              <IconOrders style={{ width: 60, height: 60, color: 'var(--ink)', position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }} />
+              <IconOrders className="draw" style={{ width: 60, height: 60, color: 'var(--ink)', position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }} />
             </div>
-            <h1 style={{ fontFamily: 'Amatic SC, sans-serif', fontWeight: 700, fontSize: 38, color: 'var(--ink)', margin: 0, lineHeight: 0.9 }}>
+            <h1 style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 38, color: 'var(--ink)', margin: 0, lineHeight: 0.9 }}>
               Orders
             </h1>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="ss-gear" onClick={() => setShowCalendar(true)}>Calendar</button>
-            <button className="ss-gear" onClick={() => { setSelectMode(s => !s); setSelectedIds([]) }}>
-              {selectMode ? 'Cancel' : 'Select'}
-            </button>
+            {selectMode && (
+              <button className="ss-gear" onClick={() => { setSelectMode(false); setSelectedIds([]) }}>Done selecting</button>
+            )}
             <button className="ss-gear" onClick={exportPDF}>Export PDF</button>
-            <button className="ss-gear" onClick={() => setShowSettings((s) => !s)}>
-              {showSettings ? "Close" : "Settings"}
-            </button>
+            <div className="ss-menu">
+              <button className="ss-gear" aria-label="More options" aria-expanded={headMenu} onClick={() => setHeadMenu(m => !m)}>
+                <Icon name="more" />
+              </button>
+              {headMenu && <div onClick={() => setHeadMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 4 }} aria-hidden="true" />}
+              {headMenu && (
+                <div className="ss-menu-pop" role="menu">
+                  <button role="menuitem" onClick={() => { setSelectMode(s => !s); setSelectedIds([]); setHeadMenu(false) }}>
+                    {selectMode ? 'Stop selecting' : 'Select orders'}
+                  </button>
+                  <button role="menuitem" onClick={() => { setShowSettings(s => !s); setHeadMenu(false) }}>
+                    {showSettings ? 'Hide settings' : 'Settings'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-        <p style={{ fontFamily: 'Pacifico, cursive', fontSize: 14, color: 'var(--ink-soft)', margin: '4px 0 18px' }}>
+        <p style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink-soft)', margin: '4px 0 18px' }}>
           every order, all in one place
         </p>
 
@@ -1260,7 +1386,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           className="ss-search"
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Search by customer or item..."
+          placeholder="Search customers or items"
         />
 
         {showSettings && (
@@ -1301,17 +1427,27 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 }}
               />
             </div>
-            <button className="ss-clear" onClick={clearAll}>Clear all orders</button>
           </div>
         )}
 
         {/* ADD / EDIT FORM */}
+        {!showForm ? (
+          <button className="ss-card ss-new" onClick={() => setFormOpen(true)}>
+            <span className="plus"><Icon name="plus" size={18} /></span>
+            New order
+          </button>
+        ) : (
         <div className="ss-card ss-form" id="ss-form">
-          <h2>{editingId ? "Edit order" : "New order"}</h2>
-          <div className="ss-grid">
+          <div className="ss-form-head">
+            <h2>{editingId ? "Edit order" : "New order"}</h2>
+            <button className="ss-icon" type="button" aria-label="Close form" onClick={cancelEdit}><Icon name="x" size={18} /></button>
+          </div>
+          <div>
             <div className="ss-field">
-              <label>Customer</label>
+              <label htmlFor="ss-customer">Who's it for?</label>
               <select
+                id="ss-customer"
+                autoFocus={!editingId}
                 value={form.customer_id || ''}
                 onChange={(e) => {
                   if (e.target.value === '__new__') { setShowQuickAdd(true); return }
@@ -1320,22 +1456,16 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   setForm(f => ({ ...f, customer_id: id || null, customer: found?.name || '' }))
                 }}
               >
-                <option value=''>Select a customer...</option>
+                <option value=''>Pick a customer</option>
                 {customers.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
                 <option value='__new__'>+ Add new customer</option>
               </select>
             </div>
-            <div className="ss-field">
-              <label>Phone (optional)</label>
-              <input value={form.contact}
-                onChange={(e) => setForm({ ...form, contact: e.target.value })}
-                placeholder="for the reply text" />
-            </div>
 
             {showQuickAdd && (
-              <div className="ss-field full" style={{ background: '#FBF4E9', border: '1px solid var(--line)', borderRadius: 12, padding: 12 }}>
+              <div className="ss-field full ss-extra" style={{ background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12, padding: 12 }}>
                 <label>New customer name</label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
@@ -1365,8 +1495,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               </div>
             )}
 
-            <div className="ss-field full">
-              <label>Items in this order</label>
+            <div className={`ss-step ${stage >= 2 ? 'on' : ''}`} inert={stage < 2}><div>
+            <div className="ss-field full" style={{ marginTop: 16 }}>
+              <label>What are we baking?</label>
               {itemRows.map((row, index) => (
                 <div key={row.uid} style={{ border: '1px solid var(--line)', borderRadius: 11, padding: 10, marginBottom: 8 }}>
                   <div className="ss-item-row" style={{ marginBottom: subcategories.some(s => s.category_id === recipes.find(r => r.id === row.recipe_id)?.category_id) ? 8 : 0 }}>
@@ -1394,7 +1525,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                       placeholder="Chocolate chip cookies"
                       style={{
                         fontFamily: 'inherit', fontSize: 14,
-                        border: `1px solid ${!row.item_name.trim() && index > 0 ? '#B5394F' : '#E7D9C5'}`,
+                        border: `1px solid ${!row.item_name.trim() && index > 0 ? 'var(--berry)' : 'var(--line)'}`,
                         borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box'
                       }}
                     />
@@ -1405,7 +1536,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                       onChange={e => updateItemRow(row.uid, { quantity: Math.max(1, Number(e.target.value) || 1) })}
                     />
                     {itemRows.length > 1 && (
-                      <button className="ss-icon" type="button" onClick={() => removeItemRow(row.uid)}>✕</button>
+                      <button className="ss-icon" type="button" aria-label="Remove item" onClick={() => removeItemRow(row.uid)}><Icon name="x" /></button>
                     )}
                   </div>
                   <input
@@ -1417,7 +1548,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
                   {/* photo strip */}
                   <div style={{ marginTop: 10 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#7A6452', marginBottom: 6 }}>Inspiration Photos</div>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 6 }}>Inspiration Photos</div>
                     {row.photos && row.photos.length > 0 && (
                       <div style={{ overflowX: 'auto', overflowY: 'visible', marginBottom: 8, paddingBottom: 4, paddingTop: 8 }}>
                         <div style={{ display: 'flex', gap: 8 }}>
@@ -1427,7 +1558,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                                 src={photo.preview}
                                 alt="inspiration"
                                 onClick={() => setViewPhoto(photo.preview)}
-                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid #E7D9C5' }}
+                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid var(--line)' }}
                               />
                               <button
                                 onClick={() => {
@@ -1436,15 +1567,16 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                                     : r
                                   ))
                                 }}
-                                style={{ position: 'absolute', top: -6, right: -6, background: '#B5394F', color: '#fff', border: 'none', borderRadius: 50, width: 18, height: 18, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
-                              >✕</button>
+                                style={{ position: 'absolute', top: -6, right: -6, background: 'var(--berry)', color: '#fff', border: 'none', borderRadius: 50, width: 18, height: 18, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
+                                aria-label="Remove photo"
+                              ><Icon name="x" size={10} /></button>
                             </div>
                           ))}
                         </div>
                       </div>
                     )}
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: '#7A6452', cursor: 'pointer' }}>
-                      📷 Add photo
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer' }}>
+                      <Icon name="camera" /> Add photo
                       <input
                         type="file"
                         accept="image/*"
@@ -1498,14 +1630,14 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   })()}
                   <div style={{ marginTop: 8 }}>
                     {row.cake_build_id ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#FBF4E9', borderRadius: 9, padding: '8px 10px', fontSize: 13 }}>
-                        <span style={{ flex: 1 }}>🎂 {row.cake_build_summary}</span>
-                        <button type="button" onClick={() => setCakeBuilderFor(row.uid)} style={{ background: 'transparent', border: 'none', color: '#C8643C', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Edit</button>
-                        <button type="button" onClick={() => updateItemRow(row.uid, { cake_build_id: null, cake_build_summary: null })} style={{ background: 'transparent', border: 'none', color: '#7A6452', fontSize: 12, cursor: 'pointer' }}>✕</button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--paper)', borderRadius: 9, padding: '8px 10px', fontSize: 13 }}>
+                        <span style={{ flex: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="cake" /> {row.cake_build_summary}</span>
+                        <button type="button" onClick={() => setCakeBuilderFor(row.uid)} style={{ background: 'transparent', border: 'none', color: 'var(--accent)', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Edit</button>
+                        <button type="button" onClick={() => updateItemRow(row.uid, { cake_build_id: null, cake_build_summary: null })} style={{ background: 'transparent', border: 'none', color: 'var(--ink-soft)', cursor: 'pointer', display: 'inline-flex' }} aria-label="Remove cake design"><Icon name="x" /></button>
                       </div>
                     ) : (
-                      <button type="button" onClick={() => setCakeBuilderFor(row.uid)} style={{ background: 'transparent', border: '1px dashed var(--terra)', color: 'var(--terra)', borderRadius: 9, padding: '7px 12px', fontFamily: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                        🎂 Build custom cake
+                      <button type="button" onClick={() => setCakeBuilderFor(row.uid)} style={{ background: 'transparent', border: '1px dashed var(--accent)', color: 'var(--accent)', borderRadius: 8, padding: '6px 12px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Icon name="cake" /> Build a custom cake
                       </button>
                     )}
                   </div>
@@ -1514,188 +1646,169 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               <button
                 onClick={addItemRow}
                 disabled={itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim()}
-                style={{ background: 'transparent', border: '1px dashed #E7D9C5', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, color: itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim() ? '#D9CCB8' : '#7A6452', cursor: itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim() ? 'not-allowed' : 'pointer', marginTop: 4 }}>
+                style={{ background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, color: itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim() ? 'var(--line)' : 'var(--ink-soft)', cursor: itemRows.length > 0 && !itemRows[itemRows.length - 1].item_name.trim() ? 'not-allowed' : 'pointer', marginTop: 4 }}>
                 + Add item
               </button>
             </div>
+            </div></div>
 
-            <div className="ss-field">
-              <label>Due date</label>
-              <input
-                type="date"
-                value={form.dueDate}
-                onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-                style={{ width: '100%', boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, appearance: 'none', WebkitAppearance: 'none' }}
-              />
-            </div>
-            <div className="ss-field">
-              <label>Price ($)</label>
-              <input
-                type="number"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: e.target.value })}
-                placeholder="0.00"
-              />
-            </div>
-
-            <div className="ss-field full">
-              <label>Notes</label>
-              <textarea value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="gluten free, pickup 4pm..." />
-            </div>
-
-            <div className="ss-field full">
-              <label>Inspiration photo (optional)</label>
-              <div
-                onClick={() => inspoRef.current.click()}
-                style={{ border: '2px dashed var(--line)', borderRadius: 11, height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', background: '#fff' }}
-              >
-                {inspoPreview || form.inspiration_photo_url
-                  ? <img src={inspoPreview || form.inspiration_photo_url} alt="inspiration" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  : <div style={{ textAlign: 'center', color: 'var(--ink-soft)', fontSize: 13 }}>📷 Tap to add a photo from the customer</div>
-                }
+            <div className={`ss-step ${stage >= 3 ? 'on' : ''}`} inert={stage < 3}><div>
+            <div className="ss-grid" style={{ marginTop: 16 }}>
+              <div className="ss-field">
+                <label htmlFor="ss-due">When is it due?</label>
+                <input
+                  id="ss-due"
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                  style={{ width: '100%', boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, appearance: 'none', WebkitAppearance: 'none' }}
+                />
               </div>
-              <input ref={inspoRef} type="file" accept="image/*" onChange={handleInspoChange} style={{ display: 'none' }} />
+              <div className="ss-field">
+                <label htmlFor="ss-price">Price ($)</label>
+                <input
+                  id="ss-price"
+                  type="number"
+                  inputMode="decimal"
+                  value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  placeholder="45.00"
+                />
+              </div>
             </div>
 
-            <div className="ss-field full">
-              <label>Supplies needed (optional)</label>
-              {supplyRows.map((row, i) => (
-                <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                  <input
-                    value={row.supply_name}
-                    onChange={e => updateSupplyRow(i, 'supply_name', e.target.value)}
-                    placeholder="Fondant, edible glitter, cake topper..."
-                    style={{ flex: 2 }}
-                  />
-                  <input
-                    value={row.quantity}
-                    onChange={e => updateSupplyRow(i, 'quantity', e.target.value)}
-                    placeholder="qty / notes"
-                    style={{ flex: 1 }}
-                  />
-                  <button onClick={() => removeSupplyRow(i)} className="ss-icon" type="button">✕</button>
-                </div>
-              ))}
-              <button onClick={addSupplyRow} type="button" className="ss-add-row">+ Add supply</button>
-            </div>
-          </div>
-
-          <div className={`ss-warn lv-${formCap.level}`}>
-            <span className="ss-dot" />
-            <span>
-              {fmtShort(form.dueDate)}: {formCap.label}.
-              {formCap.level === "full" && " Adding this puts her over — check before you commit."}
-              {formCap.level === "filling" && " One more and that day is full."}
-            </span>
-          </div>
-
-          <div className="ss-actions">
-            <button className="ss-btn ss-btn-primary" onClick={submit}>
-              {editingId ? "Save changes" : "Add order"}
-            </button>
-            {editingId && (
-              <button className="ss-btn ss-btn-ghost" onClick={cancelEdit}>Cancel</button>
+            {form.dueDate && (
+              <div className={`ss-warn lv-${formCap.level}`}>
+                <span className="ss-dot" />
+                <span>
+                  {fmtShort(form.dueDate)} · {formCap.label}
+                  {formCap.level === "full" && ". Adding this puts her over, so check first"}
+                  {formCap.level === "filling" && ". One more and that day is full"}
+                </span>
+              </div>
             )}
+
+            <div className="ss-chips">
+              {[
+                ['phone', 'phone', 'Phone'],
+                ['notes', 'notes', 'Notes'],
+                ['photo', 'camera', 'Inspiration photo'],
+                ['supplies', 'basket', 'Supplies'],
+              ].map(([key, icon, label]) => (
+                <button key={key} type="button" className={`ss-chip ${extraOn(key) ? 'on' : ''}`} aria-pressed={extraOn(key)}
+                  onClick={() => setExtras(e => ({ ...e, [key]: !extraOn(key) }))}>
+                  <Icon name={icon} /> {label}
+                </button>
+              ))}
+            </div>
+
+            {extraOn('phone') && (
+              <div className="ss-field ss-extra">
+                <label htmlFor="ss-phone">Phone, for the reply text</label>
+                <input id="ss-phone" type="tel" value={form.contact}
+                  onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                  placeholder="555-201-7788" />
+              </div>
+            )}
+
+            {extraOn('notes') && (
+              <div className="ss-field ss-extra">
+                <label htmlFor="ss-notes">Notes</label>
+                <textarea id="ss-notes" value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder="Gluten free, pickup at 4pm" />
+              </div>
+            )}
+
+            {extraOn('photo') && (
+              <div className="ss-field ss-extra">
+                <label>Inspiration photo</label>
+                <button
+                  type="button"
+                  onClick={() => inspoRef.current.click()}
+                  style={{ border: '2px dashed var(--line)', borderRadius: 12, height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', background: '#fff', padding: 0, fontFamily: 'inherit', width: '100%' }}
+                >
+                  {inspoPreview || form.inspiration_photo_url
+                    ? <img src={inspoPreview || form.inspiration_photo_url} alt="Inspiration" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ink-soft)', fontSize: 13 }}><Icon name="camera" /> Add a photo from the customer</span>
+                  }
+                </button>
+                <input ref={inspoRef} type="file" accept="image/*" onChange={handleInspoChange} style={{ display: 'none' }} />
+              </div>
+            )}
+
+            {extraOn('supplies') && (
+              <div className="ss-field ss-extra">
+                <label>Supplies needed</label>
+                {supplyRows.map((row, i) => (
+                  <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                    <input
+                      value={row.supply_name}
+                      onChange={e => updateSupplyRow(i, 'supply_name', e.target.value)}
+                      placeholder="Fondant, cake topper"
+                      style={{ flex: 2 }}
+                    />
+                    <input
+                      value={row.quantity}
+                      onChange={e => updateSupplyRow(i, 'quantity', e.target.value)}
+                      placeholder="Amount"
+                      style={{ flex: 1 }}
+                    />
+                    <button onClick={() => removeSupplyRow(i)} className="ss-icon" type="button" aria-label="Remove supply"><Icon name="x" /></button>
+                  </div>
+                ))}
+                <button onClick={addSupplyRow} type="button" className="ss-add-row">+ Add supply</button>
+              </div>
+            )}
+
+            <div className="ss-submit">
+              <span className="ss-summary">{formSummary}</span>
+              <button className="ss-btn ss-btn-ghost" type="button" onClick={cancelEdit}>Cancel</button>
+              <button className="ss-btn ss-btn-primary" type="button" onClick={submit}>
+                {editingId ? "Save changes" : "Add order"}
+              </button>
+            </div>
+            </div></div>
           </div>
         </div>
+        )}
 
         {/* LIST */}
         {loading ? (
           <div className="ss-empty">Loading…</div>
         ) : grouped.length === 0 ? (
           <div className="ss-card ss-empty">
-            <div className="big">No orders yet</div>
-            <div>Add the first one above and it'll show up here, sorted by date.</div>
+            <div className="big">{search ? 'No orders match that search' : 'Your first order goes here'}</div>
+            <div>{search ? 'Try a customer name or an item.' : showForm ? 'It shows up here once you add it.' : 'Tap New order above to start one.'}</div>
           </div>
         ) : (
-          grouped.map(({ date, items }) => {
-            const active = items.filter((o) => o.status !== "Done").length;
-            const cap = capInfo(active);
-            const isPast = date < today;
-            const isToday = date === today;
-            const isTomorrow = date === tomorrow;
-            return (
-              <div className="ss-day" key={date}>
-                <div className="ss-day-head">
-                  <span className="ss-day-name">
-                    {fmtLong(date)}
-                    {isToday && <span className="tag">Today</span>}
-                    {isTomorrow && <span className="tag" style={{ background: '#D9982E' }}>Tomorrow</span>}
-                    {isPast && active > 0 && <span className="tag past">Past due</span>}
-                  </span>
-                  <span className={`ss-pill lv-${cap.level}`}>
-                    <span className="ss-dot" /> {cap.label}
-                  </span>
+          <>
+            <div className="ss-section">
+              <h2>This week</h2>
+              <span className="count">{countOf(sections.week)} {countOf(sections.week) === 1 ? 'order' : 'orders'}</span>
+            </div>
+            {sections.week.length > 0 ? sections.week.map(renderDay) : <p className="ss-quiet">Nothing due this week</p>}
+
+            {sections.later.length > 0 && (
+              <>
+                <div className="ss-section">
+                  <h2>Coming up</h2>
+                  <span className="count">{countOf(sections.later)} {countOf(sections.later) === 1 ? 'order' : 'orders'}</span>
                 </div>
-                <div className="ss-card">
-                  {items.map((o) => (
-                    <div
-                      className={`ss-order ${o.status === "Done" ? "done" : ""}`}
-                      key={o.id}
-                      style={{ animation: 'popIn 0.25s ease forwards', cursor: 'pointer' }}
-                      onClick={() => {
-                        setViewOrder(o)
-                        loadOrderSupplies(o.id)
-                        loadCakeBuilds(o)
-                        // fetch item photos
-                        const itemIds = o.items.map(it => it.id).filter(Boolean)
-                        if (itemIds.length > 0) {
-                          supabase.from('order_item_photos').select('*').in('order_item_id', itemIds).then(({ data }) => {
-                            if (data) {
-                              const grouped = {}
-                              data.forEach(p => {
-                                if (!grouped[p.order_item_id]) grouped[p.order_item_id] = []
-                                grouped[p.order_item_id].push(p)
-                              })
-                              setViewOrderItemPhotos(grouped)
-                            }
-                          })
-                        } else {
-                          setViewOrderItemPhotos({})
-                        }
-                        // check for linked project
-                        supabase.from('projects').select('*').eq('order_id', o.id).maybeSingle().then(({ data }) => {
-                          setViewOrderProject(data || null)
-                        })
-                      }}
-                    >
-                      {selectMode && (
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(o.id)}
-                          onChange={() => toggleSelect(o.id)}
-                          onClick={e => e.stopPropagation()}
-                          style={{ width: 20, height: 20, marginTop: 6, flexShrink: 0 }}
-                        />
-                      )}
-                      <div className="qty">{o.items.reduce((sum, it) => sum + it.quantity, 0)}×</div>
-                      <div className="body">
-                        <div className="item">{itemSummary(o) || "—"}</div>
-                        <div className="who">
-                          {o.customer || "—"}{o.contact ? ` · ${o.contact}` : ""}
-                        </div>
-                        {o.notes && <div className="notes">{o.notes}</div>}
-                      </div>
-                      <div className="rowend" onClick={e => e.stopPropagation()}>
-                        <button className={`ss-status st-${o.status}`}
-                          onClick={() => cycleStatus(o.id)} title="Tap to change">
-                          {o.status}
-                        </button>
-                        <button className="ss-status" style={{ background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }} onClick={() => togglePaid(o.id)} title="Toggle paid">
-                          {o.paid ? 'Paid' : 'Unpaid'}
-                        </button>
-                        <button className="ss-icon" onClick={() => duplicateOrder(o)} title="Duplicate">⧉</button>
-                        <button className="ss-icon" onClick={() => startEdit(o)} title="Edit">✎</button>
-                        <button className="ss-icon" onClick={() => remove(o.id)} title="Delete">✕</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })
+                {sections.later.map(renderDay)}
+              </>
+            )}
+
+            {sections.done.length > 0 && (
+              <>
+                <button type="button" className="ss-section" aria-expanded={showDone || !!search} onClick={() => setShowDone(s => !s)}>
+                  <h2>Done</h2>
+                  <span className="count">{countOf(sections.done)} {countOf(sections.done) === 1 ? 'order' : 'orders'} <Icon name="chevron" /></span>
+                </button>
+                {(showDone || search) && <div className="ss-extra">{sections.done.map(renderDay)}</div>}
+              </>
+            )}
+          </>
         )}
       </div>
     </div>

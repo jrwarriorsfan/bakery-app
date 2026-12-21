@@ -2,7 +2,7 @@ export default function IconSpoon(props) {
   return (
     <svg viewBox="0 0 864 1184" xmlns="http://www.w3.org/2000/svg" {...props}>
 
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M434.500000,988.500000 
 	C442.764038,988.847412 447.596924,983.663330 451.436371,977.460632 
@@ -45,7 +45,7 @@ M434.500000,988.500000
 	C414.245697,976.694153 418.314270,983.482239 425.956329,987.581421 
 	C428.626221,989.013550 431.475616,987.741150 434.000000,989.000000 
 "/>
-<path fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
+<path pathLength="1" fill="none" opacity="1.000000" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4.000000"
 	d="
 M509.000000,343.000000 
 	C507.900696,339.207214 508.732086,335.331207 508.507416,331.499573 
