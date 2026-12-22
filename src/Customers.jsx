@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
+import Allergy from './Allergy.jsx'
 import { payLabel, received } from './payment.js'
 
 const COLORS = [
@@ -47,7 +48,7 @@ export default function Customers({ onNavigate, onViewProject }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
-  const [form, setForm] = useState({ name: '', phone: '', notes: '', favorite_items: '' })
+  const [form, setForm] = useState({ name: '', phone: '', notes: '', favorite_items: '', allergies: '' })
 
   useEffect(() => { loadCustomers() }, [])
 
@@ -155,11 +156,12 @@ const duplicateOrder = async (order) => {
     const color = getColor()
     const { data, error } = await supabase
       .from('customers')
-      .insert({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, color })
+      .insert({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null, color })
       .select().single()
-    if (!error) {
+    if (error) alert("Couldn't save the customer: " + error.message)
+    else {
       setCustomers(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)))
-      setForm({ name: '', phone: '', notes: '', favorite_items: '' })
+      setForm({ name: '', phone: '', notes: '', favorite_items: '', allergies: '' })
       setAdding(false)
     }
   }
@@ -168,9 +170,10 @@ const duplicateOrder = async (order) => {
     if (!form.name.trim()) return
     const { error } = await supabase
       .from('customers')
-      .update({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items })
+      .update({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null })
       .eq('id', selected.id)
-    if (!error) {
+    if (error) alert("Couldn't save the changes: " + error.message)
+    else {
       const updated = { ...selected, ...form }
       setCustomers(prev => prev.map(c => c.id === selected.id ? updated : c).sort((a, b) => a.name.localeCompare(b.name)))
       setSelected(updated)
@@ -221,15 +224,16 @@ const duplicateOrder = async (order) => {
         { label: 'Name', key: 'name', placeholder: 'Maria', full: true },
         { label: 'Phone', key: 'phone', placeholder: '555-0192' },
         { label: 'Favorite items', key: 'favorite_items', placeholder: 'chocolate chip cookies, tres leches...' },
-        { label: 'Notes', key: 'notes', placeholder: 'allergies, preferences...', full: true },
+        { label: 'Allergies', key: 'allergies', placeholder: 'peanuts, dairy...', full: true },
+        { label: 'Notes', key: 'notes', placeholder: 'preferences, delivery details...', full: true },
       ].map(f => (
-        <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 5, gridColumn: f.full ? '1 / -1' : 'auto' }}>
+        <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, gridColumn: f.full ? '1 / -1' : 'auto' }}>
           <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>{f.label}</label>
           <input
             value={form[f.key]}
             onChange={e => setForm({ ...form, [f.key]: e.target.value })}
             placeholder={f.placeholder}
-            style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }}
+            style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }}
           />
         </div>
       ))}
@@ -309,6 +313,7 @@ const duplicateOrder = async (order) => {
                   </div>
                   {c.phone && <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{c.phone}</div>}
                   {c.favorite_items && <div style={{ fontSize: 13, color: 'var(--ink-soft)', fontStyle: 'italic' }}>Loves: {c.favorite_items}</div>}
+                  <Allergy text={c.allergies} />
                 </div>
                 <button onClick={e => { e.stopPropagation(); deleteCustomer(c.id) }} style={{ background: 'transparent', border: 'none', color: 'var(--ink-soft)', cursor: 'pointer', fontSize: 16, padding: '4px 8px', borderRadius: 8 }} aria-label="Delete customer"><Icon name="trash" /></button>
               </div>
@@ -330,7 +335,7 @@ const duplicateOrder = async (order) => {
                       {/* action buttons */}
                       <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
                         <button
-                          onClick={() => { setEditing(true); setForm({ name: c.name, phone: c.phone || '', notes: c.notes || '', favorite_items: c.favorite_items || '' }) }}
+                          onClick={() => { setEditing(true); setForm({ name: c.name, phone: c.phone || '', notes: c.notes || '', favorite_items: c.favorite_items || '', allergies: c.allergies || '' }) }}
                           style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 9, padding: '7px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 12, cursor: 'pointer', color: 'var(--ink)' }}
                         >
                           Edit

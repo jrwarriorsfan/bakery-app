@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
+import Allergy from './Allergy.jsx'
 import { payLabel, isPaidInFull } from './payment.js'
 import CakeSketch from './CakeSketch.jsx'
 
@@ -144,7 +145,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   useEffect(() => { loadOrders() }, [])
 
   useEffect(() => {
-    supabase.from('customers').select('*').order('name').then(({ data }) => {
+    supabase.from('customers').select('*').order('name').then(({ data, error }) => {
+      if (error) alert("Couldn't load customers, so allergy warnings won't show. Please refresh.\n\n" + error.message)
       if (data) setCustomers(data)
     })
   }, [])
@@ -560,6 +562,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   }
 
   // opens Messages with the customer's number and a pickup note filled in
+  const allergiesFor = (o) => customers.find(c => c.id === o.customer_id)?.allergies || ''
   const phoneFor = (o) => o.contact || customers.find(c => c.id === o.customer_id)?.phone || ''
   const pickupText = (o) => {
     const first = (o.customer || '').split(' ')[0]
@@ -746,6 +749,12 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           doc.setFontSize(11)
           doc.text(`${o.customer || 'Unknown'}`, 18, y)
           y += 5
+          if (allergiesFor(o).trim()) {
+            const lines = doc.splitTextToSize(`ALLERGIES: ${allergiesFor(o)}`, 170)
+            checkPage(lines.length)
+            doc.text(lines, 20, y)
+            y += lines.length * 5
+          }
 
           o.items.forEach(it => {
             checkPage(1)
@@ -844,6 +853,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 <div className="who">
                   {o.customer || "—"}{o.contact ? ` · ${o.contact}` : ""}
                 </div>
+                <Allergy text={allergiesFor(o)} />
                 {o.notes && <div className="notes">{o.notes}</div>}
               </div>
               <div className="rowend" onClick={e => e.stopPropagation()}>
@@ -1000,7 +1010,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         @media(max-width:520px){
           .ss-grid{grid-template-columns:1fr;}
           .ss-title{font-size:28px;}
-          .ss-order .rowend{max-width:none;}
+          .ss-order{flex-wrap:wrap;}
+          .ss-order .rowend{max-width:none;flex:1 0 100%;}
           .ss-item-row{flex-wrap:wrap;}
           .ss-item-row select{flex:1 1 100%;}
           .ss-item-row input.item-name{flex:1 1 100%;}
@@ -1239,6 +1250,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   {viewOrder.contact || ''}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.dueDate)}</div>
+                <Allergy text={allergiesFor(viewOrder)} style={{ marginTop: 0, marginBottom: 14 }} />
                 {phoneFor(viewOrder) && (
                   <a href={pickupText(viewOrder)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none', marginBottom: 16 }}>
                     <Icon name="message" /> Text: ready for pickup
@@ -1471,6 +1483,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 ))}
                 <option value='__new__'>+ Add new customer</option>
               </select>
+              <Allergy text={allergiesFor(form)} />
             </div>
 
             {showQuickAdd && (

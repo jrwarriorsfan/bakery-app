@@ -7,6 +7,7 @@ import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
+import Allergy from './Allergy.jsx'
 import CakeSketch from './CakeSketch.jsx'
 import { payLabel, received } from './payment.js'
 
@@ -73,7 +74,7 @@ export default function Dashboard({ onNavigate }) {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser()
 
-      const [ordersRes, itemsRes, settingsRes, subRes, optRes, notesRes, projectsRes] = await Promise.all([
+      const [ordersRes, itemsRes, settingsRes, subRes, optRes, notesRes, projectsRes, customersRes] = await Promise.all([
         supabase.from('orders').select('*').order('due_date', { ascending: true }),
         supabase.from('order_items').select('*'),
         supabase.from('settings').select('*').eq('user_id', user.id).single(),
@@ -81,7 +82,9 @@ export default function Dashboard({ onNavigate }) {
         supabase.from('subcategory_options').select('*'),
         supabase.from('notes').select('*').eq('pinned', true).order('created_at', { ascending: false }),
         supabase.from('projects').select('*').order('created_at', { ascending: false }).limit(1),
+        supabase.from('customers').select('id, allergies'),
       ])
+      if (customersRes.error) alert("Couldn't load allergy info, so warnings won't show. Please refresh.\n\n" + customersRes.error.message)
 
       if (ordersRes.data) {
         const mapped = ordersRes.data.map(o => ({
@@ -89,6 +92,7 @@ export default function Dashboard({ onNavigate }) {
           customer: o.customer_name,
           contact: o.contact,
           customer_id: o.customer_id,
+          allergies: customersRes.data?.find(c => c.id === o.customer_id)?.allergies,
           due_date: o.due_date,
           notes: o.notes,
           status: o.status,
@@ -190,6 +194,7 @@ export default function Dashboard({ onNavigate }) {
       <div style={{ flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>{itemSummary(o) || '—'}</div>
         <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {fmtDate(o.due_date)}</div>
+        <Allergy text={o.allergies} />
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }}>{payLabel(o)}</span>
@@ -232,6 +237,7 @@ export default function Dashboard({ onNavigate }) {
             <div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>
               for {nextUp.customer || 'a customer'} · {nextUp.status}{nextUp.price ? ` · $${Number(nextUp.price).toFixed(2)}` : ''}
             </div>
+            <Allergy text={nextUp.allergies} />
           </div>
           {cake && <CakeSketch tiers={cake.tiers} message={cake.message} toppers={cake.toppers} style={{ width: 96, flexShrink: 0 }} />}
         </button>
@@ -337,6 +343,7 @@ export default function Dashboard({ onNavigate }) {
               </div>
               <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>{viewOrder.contact || ''}</div>
               <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.due_date)}</div>
+              <Allergy text={viewOrder.allergies} style={{ marginTop: 0, marginBottom: 14 }} />
 
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
