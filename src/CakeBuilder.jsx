@@ -30,6 +30,7 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
   const [message, setMessage] = useState('')
   const [notes, setNotes] = useState('')
   const [templates, setTemplates] = useState([])
+  const [templateId, setTemplateId] = useState('') // template picked in the dropdown
   const [saveAsTemplate, setSaveAsTemplate] = useState(false)
   const [templateName, setTemplateName] = useState('')
   const [loading, setLoading] = useState(true)
@@ -102,6 +103,7 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
     await supabase.from('cake_tiers').delete().eq('build_id', id)
     await supabase.from('cake_builds').delete().eq('id', id)
     setTemplates(prev => prev.filter(t => t.id !== id))
+    setTemplateId('')
   }
 
   const startRename = (template) => {
@@ -126,6 +128,7 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
     setNotes('')
     setSaveAsTemplate(false)
     setTemplateName('')
+    setTemplateId('')
     setExpandedTier(0)
   }
 
@@ -177,7 +180,7 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
       `}</style>
 
       {!embedded && (
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 8, position: 'relative', minHeight: 50 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 8, position: 'relative', minHeight: 132 }}>
           <div style={{ flex: 1, minWidth: 0, paddingRight: 12, }}>
             <h1 style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 38, color: 'var(--ink)', margin: 0, lineHeight: 0.9 }}>Cake Builder</h1>
             <p style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink-soft)', margin: '4px 0 0' }}>build something one-of-a-kind</p>
@@ -187,37 +190,43 @@ export default function CakeBuilder({ onClose, onUse, embedded = false }) {
         </div>
       )}
 
-      {/* templates row */}
+      {/* template picker */}
       {templates.length > 0 && (
-        <div style={{ marginBottom: 20 }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Start from a template</div>
-          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-            {templates.map(t => (
-              renamingId === t.id ? (
-                <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--card)', border: '1px solid var(--accent)', borderRadius: 50, paddingLeft: 12, paddingRight: 6, flexShrink: 0 }}>
-                  <input
-                    value={renameValue}
-                    onChange={e => setRenameValue(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && confirmRename(t.id)}
-                    autoFocus
-                    style={{ fontFamily: 'inherit', fontSize: 13, border: 'none', outline: 'none', padding: '8px 0', width: 110, background: 'transparent' }}
-                  />
-                  <button onClick={() => confirmRename(t.id)} style={{ background: 'transparent', border: 'none', fontSize: 13, cursor: 'pointer', color: '#46612F', padding: '6px' }} aria-label="Save name"><Icon name="check" /></button>
-                  <button onClick={() => { setRenamingId(null); setRenameValue('') }} style={{ background: 'transparent', border: 'none', fontSize: 13, cursor: 'pointer', color: 'var(--ink-soft)', padding: '6px' }} aria-label="Cancel rename"><Icon name="x" /></button>
-                </div>
-              ) : (
-                <div key={t.id} style={{ display: 'flex', alignItems: 'center', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 50, paddingLeft: 14, paddingRight: 4, flexShrink: 0 }}>
-                  <button
-                    onClick={() => loadTemplate(t)}
-                    style={{ background: 'transparent', border: 'none', fontFamily: 'inherit', fontWeight: 600, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', padding: '8px 4px' }}
-                  >
-                    {t.name}
-                  </button>
-                  <button onClick={() => startRename(t)} title="Rename" style={{ background: 'transparent', border: 'none', fontSize: 13, cursor: 'pointer', padding: '6px', color: 'var(--ink-soft)' }} aria-label="Rename"><Icon name="edit" /></button>
-                  <button onClick={() => deleteTemplate(t.id)} title="Delete" style={{ background: 'transparent', border: 'none', fontSize: 13, cursor: 'pointer', padding: '6px', color: 'var(--berry)' }} aria-label="Delete template"><Icon name="trash" /></button>
-                </div>
-              )
-            ))}
+        <div style={{ marginBottom: 20, position: 'relative', zIndex: 1 }}>
+          <label htmlFor="cb-template" style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 6 }}>Start from a template</label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {renamingId && renamingId === templateId ? (
+              <>
+                <input
+                  value={renameValue}
+                  onChange={e => setRenameValue(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && confirmRename(templateId)}
+                  autoFocus
+                  aria-label="Template name"
+                  style={{ flex: 1, minWidth: 0, fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--accent)', borderRadius: 10, padding: '10px 12px', outline: 'none', background: 'var(--card)' }}
+                />
+                <button onClick={() => confirmRename(templateId)} style={{ background: 'transparent', border: '1px solid var(--line)', borderRadius: 10, width: 42, height: 42, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, color: '#46612F' }} aria-label="Save name"><Icon name="check" /></button>
+                <button onClick={() => { setRenamingId(null); setRenameValue('') }} style={{ background: 'transparent', border: '1px solid var(--line)', borderRadius: 10, width: 42, height: 42, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, color: 'var(--ink-soft)' }} aria-label="Cancel rename"><Icon name="x" /></button>
+              </>
+            ) : (
+              <>
+                <select
+                  id="cb-template"
+                  value={templateId}
+                  onChange={e => { setTemplateId(e.target.value); const t = templates.find(x => x.id === e.target.value); if (t) loadTemplate(t) }}
+                  style={{ flex: 1, minWidth: 0, fontFamily: 'inherit', fontSize: 15, color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px', outline: 'none', background: 'var(--card)' }}
+                >
+                  <option value="">Choose a template…</option>
+                  {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+                {templateId && (
+                  <>
+                    <button onClick={() => startRename(templates.find(t => t.id === templateId))} style={{ background: 'transparent', border: '1px solid var(--line)', borderRadius: 10, width: 42, height: 42, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, color: 'var(--ink-soft)' }} aria-label="Rename template"><Icon name="edit" /></button>
+                    <button onClick={() => deleteTemplate(templateId)} style={{ background: 'transparent', border: '1px solid var(--line)', borderRadius: 10, width: 42, height: 42, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, color: 'var(--berry)' }} aria-label="Delete template"><Icon name="trash" /></button>
+                  </>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
