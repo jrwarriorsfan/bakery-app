@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
+import { payLabel, received } from './payment.js'
 
 const COLORS = [
   '#C8643C', '#B5394F', '#6F8C57', '#4A7FA5', '#8B5E9E',
@@ -89,6 +90,7 @@ const duplicateOrder = async (order) => {
       notes: order.notes,
       status: 'New',
       paid: false,
+      amount_paid: null,
       price: order.price,
       inspiration_photo_url: order.inspiration_photo_url,
     })
@@ -132,8 +134,8 @@ const duplicateOrder = async (order) => {
 
   const lifetimeSpend = (customerId) => {
     return allOrders
-      .filter(o => o.customer_id === customerId && o.paid && o.price)
-      .reduce((sum, o) => sum + Number(o.price), 0)
+      .filter(o => o.customer_id === customerId)
+      .reduce((sum, o) => sum + received(o), 0)
   }
 
   const selectCustomer = (customer) => {
@@ -370,7 +372,7 @@ const duplicateOrder = async (order) => {
                                 {o.notes && <div style={{ fontSize: 13, color: 'var(--ink-soft)', fontStyle: 'italic' }}>{o.notes}</div>}
                               </div>
                               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }}>{o.paid ? 'Paid' : 'Unpaid'}</span>
+                                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }}>{payLabel(o)}</span>
                                 <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: statusColors[o.status], color: statusText[o.status] }}>{o.status}</span>
                                 <button onClick={() => duplicateOrder(o)} title="Duplicate this order" style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 14, color: 'var(--ink-soft)', padding: '2px 4px' }} aria-label="Duplicate order"><Icon name="copy" size={14} /></button>
                               </div>

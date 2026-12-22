@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
+import { payLabel, isPaidInFull } from './payment.js'
 import CakeSketch from './CakeSketch.jsx'
 
 // ---- helpers -------------------------------------------------------------
@@ -97,6 +98,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     status: "New",
     paid: false,
     price: "",
+    amountPaid: "",
     inspiration_photo_url: null,
   });
   const [form, setForm] = useState(blankForm());
@@ -126,6 +128,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         status: o.status,
         paid: o.paid,
         price: o.price,
+        amountPaid: o.amount_paid,
         inspiration_photo_url: o.inspiration_photo_url,
         createdAt: new Date(o.created_at).getTime(),
         items: itemsData.filter(it => it.order_id === o.id),
@@ -372,8 +375,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       due_date: form.dueDate,
       notes: form.notes,
       status: form.status || 'New',
-      paid: form.paid || false,
+      paid: isPaidInFull(form.price, form.amountPaid, form.paid),
       price: form.price ? Number(form.price) : null,
+      amount_paid: form.amountPaid === '' || form.amountPaid == null ? null : Number(form.amountPaid),
       inspiration_photo_url,
     }
 
@@ -477,6 +481,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       status: o.status,
       paid: o.paid,
       price: o.price || "",
+      amountPaid: o.amountPaid ?? "",
       inspiration_photo_url: o.inspiration_photo_url,
     })
     const itemIds = o.items.map(it => it.id).filter(Boolean)
@@ -588,6 +593,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         notes: order.notes,
         status: 'New',
         paid: false,
+        amount_paid: null,
         price: order.price,
         inspiration_photo_url: order.inspiration_photo_url,
       })
@@ -623,10 +629,13 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     showToast('Order duplicated')
   }
 
+  // tap the badge: anything owed -> paid in full; paid -> back to unpaid
   const togglePaid = async (id) => {
     const order = orders.find(o => o.id === id)
-    const { error } = await supabase.from('orders').update({ paid: !order.paid }).eq('id', id)
-    if (!error) setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: !o.paid } : o))
+    const change = order.paid ? { paid: false, amount_paid: null } : { paid: true, amount_paid: order.price ?? null }
+    const { error } = await supabase.from('orders').update(change).eq('id', id)
+    if (error) { alert("Couldn't update the payment: " + error.message); return }
+    setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: change.paid, amountPaid: change.amount_paid } : o))
   }
 
   // ---- grouping + search (search matches customer or any item name) ----
@@ -784,7 +793,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             y += 5
           }
           doc.setFontSize(10)
-          doc.text(`  ${o.status}${o.paid ? ' · Paid' : ' · Unpaid'}${o.price ? ` · $${Number(o.price).toFixed(2)}` : ''}`, 20, y)
+          doc.text(`  ${o.status} · ${payLabel(o)}${o.price ? ` · $${Number(o.price).toFixed(2)}` : ''}`, 20, y)
           y += 7
         })
         y += 4
@@ -843,8 +852,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   {o.status === "Done" && <svg className="pencil-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7" /></svg>}
                   {o.status}
                 </button>
-                <button className="ss-status" style={{ background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }} onClick={() => togglePaid(o.id)} title="Toggle paid">
-                  {o.paid ? 'Paid' : 'Unpaid'}
+                <button className="ss-status" style={{ background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }} onClick={() => togglePaid(o.id)} title={o.paid ? 'Tap to mark unpaid' : 'Tap to mark paid in full'}>
+                  {payLabel(o)}
                 </button>
                 {phoneFor(o) && <a className="ss-icon" href={pickupText(o)} title="Text ready for pickup" aria-label="Text customer that the order is ready"><Icon name="message" /></a>}
                 <button className="ss-icon" onClick={() => duplicateOrder(o)} title="Duplicate" aria-label="Duplicate order"><Icon name="copy" /></button>
@@ -1320,7 +1329,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 )}
 
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : 'var(--ink-soft)' }}>{viewOrder.paid ? 'Paid' : 'Unpaid'}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : 'var(--ink-soft)' }}>{payLabel(viewOrder)}</span>
                   <span className={`ss-status st-${viewOrder.status}`}>{viewOrder.status}</span>
                   {viewOrder.price && <span style={{ fontSize: 13, color: 'var(--ink-soft)', alignSelf: 'center' }}>${Number(viewOrder.price).toFixed(2)}</span>}
                 </div>
@@ -1675,6 +1684,25 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   placeholder="45.00"
                 />
               </div>
+              <div className="ss-field">
+                <label htmlFor="ss-paid">Paid so far ($)</label>
+                <input
+                  id="ss-paid"
+                  type="number"
+                  inputMode="decimal"
+                  value={form.amountPaid ?? ''}
+                  onChange={(e) => setForm({ ...form, amountPaid: e.target.value })}
+                  placeholder="Deposit, if any"
+                />
+              </div>
+              {Number(form.price) > 0 && (
+                <div className="ss-field" style={{ justifyContent: 'flex-end' }}>
+                  <button type="button" className={`ss-chip ${Number(form.amountPaid) >= Number(form.price) ? 'on' : ''}`} style={{ alignSelf: 'flex-start' }}
+                    onClick={() => setForm({ ...form, amountPaid: form.price })}>
+                    <Icon name="check" /> Paid in full
+                  </button>
+                </div>
+              )}
             </div>
 
             {form.dueDate && (

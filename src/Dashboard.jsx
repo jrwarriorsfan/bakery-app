@@ -8,6 +8,7 @@ import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 import CakeSketch from './CakeSketch.jsx'
+import { payLabel, received } from './payment.js'
 
 const pad = (n) => String(n).padStart(2, "0")
 const toKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -93,6 +94,7 @@ export default function Dashboard({ onNavigate }) {
           status: o.status,
           paid: o.paid,
           price: o.price,
+          amountPaid: o.amount_paid,
           inspiration_photo_url: o.inspiration_photo_url,
           items: (itemsRes.data || []).filter(it => it.order_id === o.id),
         }))
@@ -146,8 +148,8 @@ export default function Dashboard({ onNavigate }) {
   const overdue = active.filter(o => o.due_date < today)
 
   const monthlyRevenue = orders
-    .filter(o => o.paid && o.price && o.due_date?.startsWith(thisMonth))
-    .reduce((sum, o) => sum + Number(o.price), 0)
+    .filter(o => o.due_date?.startsWith(thisMonth))
+    .reduce((sum, o) => sum + received(o), 0)
 
   // unique customers with unpaid orders
   const unpaidCustomers = Array.from(
@@ -190,7 +192,7 @@ export default function Dashboard({ onNavigate }) {
         <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {fmtDate(o.due_date)}</div>
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }}>{o.paid ? 'Paid' : 'Unpaid'}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: o.paid ? '#EEF4E7' : '#F4E9D8', color: o.paid ? '#46612F' : 'var(--ink-soft)' }}>{payLabel(o)}</span>
         <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 50, background: { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', Done: '#EEF4E7' }[o.status], color: { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }[o.status] }}>{o.status}</span>
       </div>
     </div>
@@ -385,7 +387,7 @@ export default function Dashboard({ onNavigate }) {
               )}
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : 'var(--ink-soft)' }}>{viewOrder.paid ? 'Paid' : 'Unpaid'}</span>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : 'var(--ink-soft)' }}>{payLabel(viewOrder)}</span>
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', Done: '#EEF4E7' }[viewOrder.status], color: { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }[viewOrder.status] }}>{viewOrder.status}</span>
                 {viewOrder.price && <span style={{ fontSize: 13, color: 'var(--ink-soft)', alignSelf: 'center' }}>${Number(viewOrder.price).toFixed(2)}</span>}
               </div>
