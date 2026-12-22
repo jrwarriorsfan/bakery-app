@@ -4,6 +4,7 @@ import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
+import ShoppingList from './ShoppingList.jsx'
 import { payLabel, isPaidInFull } from './payment.js'
 import CakeSketch from './CakeSketch.jsx'
 
@@ -77,6 +78,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [allProjects, setAllProjects] = useState([])
   const [projectSearchTerm, setProjectSearchTerm] = useState('')
   const [showCalendar, setShowCalendar] = useState(false)
+  const [shopOrders, setShopOrders] = useState(null) // orders on the open shopping list
   const [calendarMonth, setCalendarMonth] = useState(new Date())
   const [calendarSelectedDay, setCalendarSelectedDay] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -1145,6 +1147,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         )}
 
+        {shopOrders && <ShoppingList orders={shopOrders} through={fmtShort(weekEnd)} onClose={() => setShopOrders(null)} />}
+
         {showCalendar && (
           <div onClick={() => { setShowCalendar(false); setCalendarSelectedDay(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto' }}>
@@ -1375,8 +1379,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               Orders
             </h1>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="ss-gear" onClick={() => setShowCalendar(true)}>Calendar</button>
+            <button className="ss-gear" onClick={() => setShopOrders(orders.filter(o => o.status !== 'Done' && o.dueDate <= weekEnd))}>Shopping</button>
             {selectMode && (
               <button className="ss-gear" onClick={() => { setSelectMode(false); setSelectedIds([]) }}>Done selecting</button>
             )}
