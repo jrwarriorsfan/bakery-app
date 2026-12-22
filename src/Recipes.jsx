@@ -5,12 +5,20 @@ import IconRecipes from './assets/icons/IconRecipes.jsx'
 import Icon from './Icon.jsx'
 import BakingMode from './BakingMode.jsx'
 
-const BLANK = { name: '', description: '', yield_amount: '', yield_unit: '', notes: '', category_id: '', steps: '', oven_temp: '', prep_minutes: '', bake_minutes: '' }
+const BLANK = { name: '', description: '', yield_amount: '', yield_unit: '', notes: '', category_id: '', steps: '', oven_temp: '', prep_minutes: '', bake_minutes: '', story: '' }
 const BLANK_ROW = { ingredient_name: '', quantity: '', unit: '', unit_price: '' }
 const SCALES = [0.5, 1, 2, 3]
 const num = v => (v === '' || v == null ? null : Number(v))
 const fmt = n => String(+Number(n).toFixed(2)) // 0.5 -> "0.5", 2.6667 -> "2.67"
 const mins = m => (m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`)
+
+// returns the photo's public link, or throws
+const uploadPhoto = async (file, prefix) => {
+  const fileName = `${prefix}-${Date.now()}.${file.name.split('.').pop()}`
+  const { error } = await supabase.storage.from('project-photos').upload(fileName, file)
+  if (error) throw error
+  return supabase.storage.from('project-photos').getPublicUrl(fileName).data.publicUrl
+}
 
 export default function Recipes() {
   const [recipes, setRecipes] = useState([])
@@ -24,6 +32,9 @@ export default function Recipes() {
   const [oldIngIds, setOldIngIds] = useState([])
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState(null)
+  const [cardFile, setCardFile] = useState(null) // photo of the original recipe card
+  const [cardPreview, setCardPreview] = useState(null)
+  const [viewCard, setViewCard] = useState(null)
   const [saving, setSaving] = useState(false)
   const [scale, setScale] = useState(1)
   const [baking, setBaking] = useState(false)
@@ -81,7 +92,7 @@ export default function Recipes() {
 
   const closeForm = () => {
     setForm(BLANK); setIngredientRows([BLANK_ROW]); setEditingId(null); setOldIngIds([])
-    setPhotoFile(null); setPhotoPreview(null); setAdding(false)
+    setPhotoFile(null); setPhotoPreview(null); setCardFile(null); setCardPreview(null); setAdding(false)
   }
 
   const startEdit = async (r) => {
@@ -91,24 +102,25 @@ export default function Recipes() {
     setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, r[k] ?? ''])) })
     setIngredientRows(ings.length ? ings.map(i => ({ id: i.id, ingredient_name: i.ingredient_name || '', quantity: i.quantity ?? '', unit: i.unit || '', unit_price: i.unit_price ?? '' })) : [BLANK_ROW])
     setEditingId(r.id); setPhotoFile(null); setPhotoPreview(r.photo_url || null)
+    setCardFile(null); setCardPreview(r.card_photo_url || null)
     setAdding(true); window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const pickPhoto = (file) => {
+  const pickPhoto = (file, setFile, setPreview) => {
     if (!file) return
-    setPhotoFile(file); setPhotoPreview(URL.createObjectURL(file))
+    setFile(file); setPreview(URL.createObjectURL(file))
   }
 
   const saveRecipe = async () => {
     if (!form.name.trim() || saving) return
     setSaving(true)
     const old = editingId ? recipes.find(r => r.id === editingId) : null
-    let photo_url = old?.photo_url ?? null
-    if (photoFile) {
-      const fileName = `recipe-${Date.now()}.${photoFile.name.split('.').pop()}`
-      const { error: uploadError } = await supabase.storage.from('project-photos').upload(fileName, photoFile)
-      if (uploadError) { alert("Couldn't upload the photo, so the recipe wasn't saved. Please try again.\n\n" + uploadError.message); setSaving(false); return }
-      photo_url = supabase.storage.from('project-photos').getPublicUrl(fileName).data.publicUrl
+    let photo_url = old?.photo_url ?? null, card_photo_url = old?.card_photo_url ?? null
+    try {
+      if (photoFile) photo_url = await uploadPhoto(photoFile, 'recipe')
+      if (cardFile) card_photo_url = await uploadPhoto(cardFile, 'recipe-card')
+    } catch (e) {
+      alert("Couldn't upload the photo, so the recipe wasn't saved. Please try again.\n\n" + e.message); setSaving(false); return
     }
     const fields = {
       name: form.name.trim(),
@@ -122,6 +134,8 @@ export default function Recipes() {
       prep_minutes: num(form.prep_minutes),
       bake_minutes: num(form.bake_minutes),
       photo_url,
+      story: form.story.trim() || null,
+      card_photo_url,
     }
     const { data, error } = editingId
       ? await supabase.from('recipes').update(fields).eq('id', editingId).select().single()
@@ -191,6 +205,12 @@ export default function Recipes() {
         </div>
       </div>
 
+      {viewCard && (
+        <div onClick={() => setViewCard(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.85)', zIndex: 350, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <img src={viewCard} alt="Original recipe card" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 10 }} />
+          <button aria-label="Close" style={{ position: 'absolute', top: 16, right: 16, width: 44, height: 44, borderRadius: 12, border: 'none', background: 'var(--card)', color: 'var(--ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Icon name="x" size={20} /></button>
+        </div>
+      )}
       {showCategories && <Categories onClose={() => setShowCategories(false)} />}
       <p style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink-soft)', margin: '-40px 0 22px' }}>your tried and true favorites</p>
       <input
@@ -251,7 +271,7 @@ export default function Recipes() {
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px dashed var(--line)', borderRadius: 11, padding: '9px 12px', cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 14, overflow: 'hidden' }}>
                 {photoPreview ? <img src={photoPreview} alt="" style={{ width: 24, height: 24, borderRadius: 6, objectFit: 'cover' }} /> : <Icon name="camera" />}
                 {photoPreview ? 'Change' : 'Add photo'}
-                <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0])} style={{ display: 'none' }} />
+                <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0], setPhotoFile, setPhotoPreview)} style={{ display: 'none' }} />
               </label>
             </div>
           </div>
@@ -308,6 +328,19 @@ export default function Recipes() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 10 }}>
             <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Tips and notes (optional)</label>
             <input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Chill the dough 30 min for thicker cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+          </div>
+
+          <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
+            <div style={{ fontFamily: 'var(--font-hand)', fontSize: 20, color: 'var(--ink)', marginBottom: 10 }}>Family cookbook</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label htmlFor="recipe-story" style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>The story behind it (optional)</label>
+              <textarea id="recipe-story" rows={3} value={form.story} onChange={e => setForm({ ...form, story: e.target.value })} placeholder="Who made it first, and when you bake it" style={{ fontFamily: 'inherit', fontSize: 15, lineHeight: 1.5, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none', resize: 'vertical' }} />
+            </div>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: '1px dashed var(--line)', borderRadius: 11, padding: '9px 12px', marginTop: 10, cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 14 }}>
+              {cardPreview ? <img src={cardPreview} alt="" style={{ width: 32, height: 24, borderRadius: 4, objectFit: 'cover' }} /> : <Icon name="camera" />}
+              {cardPreview ? 'Change the recipe card photo' : 'Add a photo of the handwritten card'}
+              <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0], setCardFile, setCardPreview)} style={{ display: 'none' }} />
+            </label>
           </div>
 
           <button onClick={saveRecipe} disabled={saving} style={{ marginTop: 18, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 11, padding: '11px 18px', fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
@@ -395,6 +428,18 @@ export default function Recipes() {
                     <>
                       <div style={sectionLabel}>Tips and notes</div>
                       <div style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink)' }}>{r.notes}</div>
+                    </>
+                  )}
+
+                  {(r.story || r.card_photo_url) && (
+                    <>
+                      <div style={sectionLabel}>Family cookbook</div>
+                      {r.story && <div style={{ fontFamily: 'var(--font-hand)', fontSize: 18, lineHeight: 1.4, color: 'var(--ink)', whiteSpace: 'pre-line' }}>{r.story}</div>}
+                      {r.card_photo_url && (
+                        <button onClick={() => setViewCard(r.card_photo_url)} aria-label="See the original recipe card full size" style={{ display: 'block', padding: 0, border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden', background: 'var(--card)', cursor: 'pointer', marginTop: 10 }}>
+                          <img src={r.card_photo_url} alt={`Original recipe card for ${r.name}`} style={{ display: 'block', maxWidth: '100%', maxHeight: 200 }} />
+                        </button>
+                      )}
                     </>
                   )}
 
