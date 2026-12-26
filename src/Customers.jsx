@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
-import { readPages } from './orders.js'
+import { readPages, notDeleted } from './orders.js'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
@@ -73,7 +73,7 @@ const loadOrders = async (customerId) => {
       ])
     : [{ data: [] }, { data: [] }]
 
-  const merged = ordersData.map(o => ({
+  const merged = ordersData.filter(notDeleted).map(o => ({
     ...o,
     items: itemsData.filter(it => it.order_id === o.id),
     linkedProjectId: projectsData?.find(p => p.order_id === o.id)?.id || null,
@@ -130,14 +130,14 @@ const duplicateOrder = async (order) => {
   useKeep({ customers, customersOrders: allOrders })
 
   useEffect(() => {
-    readPages(() => supabase.from('orders').select('customer_id, paid, price, amount_paid').order('id')).then(({ data }) => {
+    readPages(() => supabase.from('orders').select('id, customer_id, paid, price, amount_paid').order('id')).then(({ data }) => {
       if (data) setAllOrders(data)
     })
   }, [])
 
   const lifetimeSpend = (customerId) => {
     return allOrders
-      .filter(o => o.customer_id === customerId)
+      .filter(o => o.customer_id === customerId && notDeleted(o))
       .reduce((sum, o) => sum + received(o), 0)
   }
 

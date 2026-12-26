@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
-import { fetchOrders } from './orders.js'
+import { fetchOrders, notDeleted } from './orders.js'
 import SectionDivider from './SectionDivider.jsx'
 import IconRecipes from './assets/icons/IconRecipes.jsx'
 import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
@@ -57,7 +57,7 @@ function CountUp({ value, format = n => Math.round(n) }) {
 }
 
 export default function Dashboard({ onNavigate, onViewProject }) {
-  const [orders, setOrders] = useState(kept.homeOrders ?? [])
+  const [orders, setOrders] = useState(() => (kept.homeOrders ?? []).filter(notDeleted))
   const [orderRows, setOrderRows] = useState(kept.orderRows) // kept so the Orders page can open with them
   const [settings, setSettings] = useState(kept.homeSettings ?? { bakerName: '', dailyCapacity: 3 })
   const [loading, setLoading] = useState(orders.length === 0)

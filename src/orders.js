@@ -13,6 +13,10 @@ export async function readPages(query) {
   }
 }
 
+// Orders deleted on screen. The real delete waits for Undo, so until then every page must skip them.
+export const deletedIds = new Set()
+export const notDeleted = (o) => !deletedIds.has(o.id)
+
 // Orders by due date, each with its .items: every unfinished order plus recent finished ones, or all of them
 export async function fetchOrders(all = false) {
   const orders = await readPages(() => {
@@ -30,5 +34,5 @@ export async function fetchOrders(all = false) {
 
   const byOrder = {}
   results.flatMap(r => r.data).forEach(it => (byOrder[it.order_id] ||= []).push(it))
-  return { data: orders.data.map(o => ({ ...o, items: byOrder[o.id] || [] })), error: null }
+  return { data: orders.data.filter(notDeleted).map(o => ({ ...o, items: byOrder[o.id] || [] })), error: null }
 }

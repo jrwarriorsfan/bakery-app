@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
-import { fetchOrders, readPages } from './orders.js'
+import { fetchOrders, readPages, deletedIds } from './orders.js'
 import { recentStart } from './recent.js'
 import { shrinkPhoto } from './photo.js'
 import CakeBuilder from './CakeBuilder.jsx'
@@ -169,8 +169,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       }
       if (error) throw error
 
-      // an order deleted while this was loading stays hidden during its undo window
-      const mapped = ordersData.filter(o => o.id !== pendingDelete.current?.order.id).map(toOrder)
+      const mapped = ordersData.map(toOrder)
       if (run === loadRun.current) {
         setOrders(mapped)
         if (all) setOlder('loaded')
@@ -592,6 +591,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const { error } = await supabase.from('orders').delete().eq('id', order.id)
     if (error) {
       alert("Couldn't delete the order: " + error.message)
+      deletedIds.delete(order.id)
       setOrders(prev => [...prev, order])
     }
   }
@@ -604,6 +604,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       clearTimeout(pendingDelete.current.timer)
       deleteForGood(pendingDelete.current.order)
     }
+    deletedIds.add(id)
     setOrders(prev => prev.filter(o => o.id !== id))
     const timer = setTimeout(() => { pendingDelete.current = null; deleteForGood(order) }, 5000)
     pendingDelete.current = { order, timer }
@@ -612,6 +613,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       run: () => {
         clearTimeout(timer)
         pendingDelete.current = null
+        deletedIds.delete(id)
         setOrders(prev => [...prev, order])
         showToast('Order restored')
       },
