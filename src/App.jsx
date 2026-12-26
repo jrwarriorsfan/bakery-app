@@ -50,6 +50,7 @@ function App() {
   }
   const [pendingOrderView, setPendingOrderView] = useState(null)
   const [pendingProjectView, setPendingProjectView] = useState(null)
+  const viewProject = (projectId) => { setPendingProjectView(projectId); setTab('projects') }
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -176,9 +177,9 @@ function App() {
       )}
 
       <Suspense fallback={null}>
-        {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} /></div>}
+        {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} onViewProject={viewProject} /></div>}
         {tab === 'orders' && <div className="tab-content"><SweetSchedule pendingOrderView={pendingOrderView} onOrderViewed={() => setPendingOrderView(null)} /></div>}
-        {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} onViewProject={(projectId) => { setPendingProjectView(projectId); setTab('projects') }} /></div>}
+        {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} onViewProject={viewProject} /></div>}
         {tab === 'projects' && <div className="tab-content"><Projects onNavigate={setTab} onViewOrder={(orderId) => { setPendingOrderView(orderId); setTab('orders') }} pendingProjectView={pendingProjectView} onProjectViewed={() => setPendingProjectView(null)} /></div>}
         {tab === 'recipes' && <div className="tab-content"><Recipes /></div>}
         {tab === 'notes' && <div className="tab-content"><Notes /></div>}

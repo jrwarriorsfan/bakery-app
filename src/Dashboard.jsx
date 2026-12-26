@@ -11,6 +11,7 @@ import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import CakeSketch from './CakeSketch.jsx'
+import PhotoAlbum from './PhotoAlbum.jsx'
 import { payLabel, received } from './payment.js'
 
 const pad = (n) => String(n).padStart(2, "0")
@@ -55,7 +56,7 @@ function CountUp({ value, format = n => Math.round(n) }) {
   return format(shown)
 }
 
-export default function Dashboard({ onNavigate }) {
+export default function Dashboard({ onNavigate, onViewProject }) {
   const [orders, setOrders] = useState(kept.homeOrders ?? [])
   const [orderRows, setOrderRows] = useState(kept.orderRows) // kept so the Orders page can open with them
   const [settings, setSettings] = useState(kept.homeSettings ?? { bakerName: '', dailyCapacity: 3 })
@@ -65,7 +66,7 @@ export default function Dashboard({ onNavigate }) {
   const [subcategoryOptions, setSubcategoryOptions] = useState(kept.subcategoryOptions ?? [])
 
   const [pinnedNotes, setPinnedNotes] = useState(kept.homePinnedNotes ?? [])
-  const [recentProject, setRecentProject] = useState(kept.homeRecentProject ?? null)
+  const [albumPhotos, setAlbumPhotos] = useState(kept.homeAlbumPhotos ?? [])
 
   const [viewOrder, setViewOrder] = useState(null)
   const [viewPhoto, setViewPhoto] = useState(null)
@@ -73,7 +74,7 @@ export default function Dashboard({ onNavigate }) {
   const [cakeBuilds, setCakeBuilds] = useState({})
   const [nextUpCake, setNextUpCake] = useState(kept.homeNextUpCake ?? null)
 
-  useKeep({ orderRows, homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeRecentProject: recentProject, homeNextUpCake: nextUpCake })
+  useKeep({ orderRows, homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeAlbumPhotos: albumPhotos, homeNextUpCake: nextUpCake })
 
   useEffect(() => {
     (async () => {
@@ -85,7 +86,7 @@ export default function Dashboard({ onNavigate }) {
         supabase.from('subcategories').select('*'),
         supabase.from('subcategory_options').select('*'),
         supabase.from('notes').select('*').eq('pinned', true).order('created_at', { ascending: false }),
-        supabase.from('projects').select('*').order('created_at', { ascending: false }).limit(1),
+        supabase.from('projects').select('id, item_name, photo_url').not('photo_url', 'is', null).order('created_at', { ascending: false }).limit(12),
         supabase.from('customers').select('id, allergies'),
       ])
       if (customersRes.error) alert("Couldn't load allergy info, so warnings won't show. Please refresh.\n\n" + customersRes.error.message)
@@ -113,7 +114,7 @@ export default function Dashboard({ onNavigate }) {
       if (subRes.data) setSubcategories(subRes.data)
       if (optRes.data) setSubcategoryOptions(optRes.data)
       if (notesRes.data) setPinnedNotes(notesRes.data)
-      if (projectsRes.data && projectsRes.data.length > 0) setRecentProject(projectsRes.data[0])
+      if (projectsRes.data) setAlbumPhotos(projectsRes.data)
 
       setLoading(false)
     })()
@@ -313,18 +314,14 @@ export default function Dashboard({ onNavigate }) {
           </div>
         )}
 
-        {/* recent project */}
-        {recentProject && (
-          <div onClick={() => onNavigate('projects')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14, padding: 14 }}>
-            {recentProject.photo_url ? (
-              <img src={recentProject.photo_url} alt={recentProject.item_name} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 10, flexShrink: 0 }} />
-            ) : (
-              <div style={{ width: 56, height: 56, borderRadius: 10, background: 'var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0, color: 'var(--ink-soft)' }}><Icon name="cake" size={22} /></div>
-            )}
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 2 }}>Most recent project</div>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>{recentProject.item_name}</div>
+        {/* photo album */}
+        {albumPhotos.length > 0 && (
+          <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '14px 0 18px', overflow: 'clip' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', padding: '0 18px' }}>
+              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Photo album</span>
+              <button type="button" onClick={() => onNavigate('projects')} style={{ background: 'none', border: 'none', padding: '6px 0', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--accent)', cursor: 'pointer' }}>See all</button>
             </div>
+            <PhotoAlbum photos={albumPhotos} onOpen={onViewProject} />
           </div>
         )}
       </div>
