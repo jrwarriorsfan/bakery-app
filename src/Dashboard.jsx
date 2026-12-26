@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
+import { fetchOrders } from './orders.js'
 import SectionDivider from './SectionDivider.jsx'
 import IconRecipes from './assets/icons/IconRecipes.jsx'
 import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
@@ -56,6 +57,7 @@ function CountUp({ value, format = n => Math.round(n) }) {
 
 export default function Dashboard({ onNavigate }) {
   const [orders, setOrders] = useState(kept.homeOrders ?? [])
+  const [orderRows, setOrderRows] = useState(kept.orderRows) // kept so the Orders page can open with them
   const [settings, setSettings] = useState(kept.homeSettings ?? { bakerName: '', dailyCapacity: 3 })
   const [loading, setLoading] = useState(orders.length === 0)
 
@@ -71,15 +73,14 @@ export default function Dashboard({ onNavigate }) {
   const [cakeBuilds, setCakeBuilds] = useState({})
   const [nextUpCake, setNextUpCake] = useState(kept.homeNextUpCake ?? null)
 
-  useKeep({ homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeRecentProject: recentProject, homeNextUpCake: nextUpCake })
+  useKeep({ orderRows, homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeRecentProject: recentProject, homeNextUpCake: nextUpCake })
 
   useEffect(() => {
     (async () => {
       const { data: { session: { user } } } = await supabase.auth.getSession() // saved on the device, no request
 
-      const [ordersRes, itemsRes, settingsRes, subRes, optRes, notesRes, projectsRes, customersRes] = await Promise.all([
-        supabase.from('orders').select('*').order('due_date', { ascending: true }),
-        supabase.from('order_items').select('*'),
+      const [ordersRes, settingsRes, subRes, optRes, notesRes, projectsRes, customersRes] = await Promise.all([
+        fetchOrders(),
         supabase.from('settings').select('*').eq('user_id', user.id).single(),
         supabase.from('subcategories').select('*'),
         supabase.from('subcategory_options').select('*'),
@@ -103,9 +104,10 @@ export default function Dashboard({ onNavigate }) {
           price: o.price,
           amountPaid: o.amount_paid,
           inspiration_photo_url: o.inspiration_photo_url,
-          items: (itemsRes.data || []).filter(it => it.order_id === o.id),
+          items: o.items,
         }))
         setOrders(mapped)
+        setOrderRows(ordersRes.data)
       }
       if (settingsRes.data) setSettings({ bakerName: settingsRes.data.baker_name || '', dailyCapacity: settingsRes.data.daily_capacity || 3 })
       if (subRes.data) setSubcategories(subRes.data)
@@ -147,7 +149,7 @@ export default function Dashboard({ onNavigate }) {
   const today = todayStr()
   const tom = tomorrow()
   const week = weekEnd()
-  const thisMonth = new Date().toISOString().slice(0, 7)
+  const thisMonth = today.slice(0, 7)
 
   const active = orders.filter(o => o.status !== 'Done')
   const todayOrders = active.filter(o => o.due_date === today)

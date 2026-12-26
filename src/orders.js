@@ -1,0 +1,34 @@
+import { supabase } from './supabase'
+import { recentStart } from './recent.js'
+
+// Supabase returns at most 1000 rows per request, so read in pages.
+// `query` builds a fresh query each time and must sort by something unique, or pages could overlap.
+export async function readPages(query) {
+  const data = []
+  for (let from = 0; ; from += 1000) {
+    const page = await query().range(from, from + 999)
+    if (page.error) return { data: null, error: page.error }
+    data.push(...page.data)
+    if (page.data.length < 1000) return { data, error: null }
+  }
+}
+
+// Orders by due date, each with its .items: every unfinished order plus recent finished ones, or all of them
+export async function fetchOrders(all = false) {
+  const orders = await readPages(() => {
+    const q = supabase.from('orders').select('*').order('due_date').order('id')
+    return all ? q : q.or(`status.neq.Done,status.is.null,due_date.gte.${recentStart()}`)
+  })
+  if (orders.error) return orders
+
+  // ask for items 100 orders at a time to keep the request address short
+  const ids = orders.data.map(o => o.id), batches = []
+  for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100))
+  const results = await Promise.all(batches.map(b => readPages(() => supabase.from('order_items').select('*').in('order_id', b).order('id'))))
+  const failed = results.find(r => r.error)
+  if (failed) return failed
+
+  const byOrder = {}
+  results.flatMap(r => r.data).forEach(it => (byOrder[it.order_id] ||= []).push(it))
+  return { data: orders.data.map(o => ({ ...o, items: byOrder[o.id] || [] })), error: null }
+}

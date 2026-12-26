@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
+import { fetchOrders, readPages } from './orders.js'
+import { recentStart } from './recent.js'
 import { shrinkPhoto } from './photo.js'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
@@ -40,9 +42,48 @@ const blankItemRow = () => ({
   photos: [] // staged photos: { preview, file } for new, { preview, id } for existing
 })
 
+// database row -> the shape this page uses
+const toOrder = (o) => ({
+  id: o.id,
+  customer: o.customer_name,
+  contact: o.contact,
+  customer_id: o.customer_id,
+  dueDate: o.due_date,
+  notes: o.notes,
+  status: o.status,
+  paid: o.paid,
+  price: o.price,
+  amountPaid: o.amount_paid,
+  inspiration_photo_url: o.inspiration_photo_url,
+  createdAt: new Date(o.created_at).getTime(),
+  items: o.items,
+})
+
+// days in date order, each with its orders; search matches customer or any item name
+const groupByDay = (list, search) => {
+  const map = {};
+  list
+    .filter(o => {
+      if (!search) return true
+      const q = search.toLowerCase()
+      const customerMatch = o.customer?.toLowerCase().includes(q)
+      const itemMatch = o.items.some(it => it.item_name?.toLowerCase().includes(q))
+      return customerMatch || itemMatch
+    })
+    .forEach((o) => {
+      (map[o.dueDate] = map[o.dueDate] || []).push(o);
+    });
+  return Object.keys(map)
+    .sort()
+    .map((date) => ({
+      date,
+      items: map[date].sort((a, b) => a.createdAt - b.createdAt),
+    }));
+}
+
 // ---- component -----------------------------------------------------------
 export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
-  const [orders, setOrders] = useState(kept.orders ?? []); // each order has .items: []
+  const [orders, setOrders] = useState(() => kept.orders ?? kept.orderRows?.map(toOrder) ?? []); // each order has .items: []
   const [settings, setSettings] = useState(kept.ordersSettings ?? DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(orders.length === 0);
   const [editingId, setEditingId] = useState(null);
@@ -110,37 +151,45 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [itemRows, setItemRows] = useState([blankItemRow()]);
 
   // ---- load orders + their items ----
+  // Starts with unfinished and recent orders. Search, older calendar months, the PDF and
+  // links to an old order call loadAll, and reloads then keep the full list.
+  const wantAll = useRef(false)
+  const loadRun = useRef(0)
+  const [older, setOlder] = useState('no') // 'no' | 'loading' | 'loaded'
+
+  // returns the loaded orders, or null if loading failed
   const loadOrders = async () => {
+    const run = ++loadRun.current // if a newer load starts, this one's result is not shown
     try {
-      const [{ data: ordersData, error }, { data: itemsData, error: itemsErr }] = await Promise.all([
-        supabase.from('orders').select('*').order('due_date', { ascending: true }),
-        supabase.from('order_items').select('*'),
-      ])
+      let all = wantAll.current
+      let { data: ordersData, error } = await fetchOrders(all)
+      if (!error && ordersData.length === 0 && !all) { // nothing recent: show whatever there is
+        all = wantAll.current = true
+        ;({ data: ordersData, error } = await fetchOrders(true))
+      }
       if (error) throw error
-      if (itemsErr) throw itemsErr
 
       // an order deleted while this was loading stays hidden during its undo window
-      const mapped = ordersData.filter(o => o.id !== pendingDelete.current?.order.id).map(o => ({
-        id: o.id,
-        customer: o.customer_name,
-        contact: o.contact,
-        customer_id: o.customer_id,
-        dueDate: o.due_date,
-        notes: o.notes,
-        status: o.status,
-        paid: o.paid,
-        price: o.price,
-        amountPaid: o.amount_paid,
-        inspiration_photo_url: o.inspiration_photo_url,
-        createdAt: new Date(o.created_at).getTime(),
-        items: itemsData.filter(it => it.order_id === o.id),
-      }))
-      setOrders(mapped)
+      const mapped = ordersData.filter(o => o.id !== pendingDelete.current?.order.id).map(toOrder)
+      if (run === loadRun.current) {
+        setOrders(mapped)
+        if (all) setOlder('loaded')
+      }
+      return mapped
     } catch (e) {
+      if (run === loadRun.current && older !== 'loaded') { wantAll.current = false; setOlder('no') } // so it can be tried again
       alert("Couldn't load orders. Check your connection and refresh.\n\n" + (e.message || e))
+      return null
     } finally {
-      setLoading(false)
+      if (run === loadRun.current) setLoading(false)
     }
+  }
+
+  const loadAll = () => {
+    if (wantAll.current) return
+    wantAll.current = true
+    setOlder('loading')
+    return loadOrders()
   }
 
   useKeep({ orders, ordersSettings: settings, customers, recipes, subcategories, subcategoryOptions })
@@ -185,7 +234,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       if (order) {
         openOrderView(order)
         onOrderViewed()
-      }
+      } else loadAll()
     }
   }, [pendingOrderView, orders])
 
@@ -315,16 +364,15 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       const { error: uploadError } = await supabase.storage
         .from('project-photos')
         .upload(fileName, photo)
-      if (!uploadError) {
-        const { data } = supabase.storage.from('project-photos').getPublicUrl(fileName)
-        photo_url = data.publicUrl
-      }
+      if (uploadError) { alert("Couldn't upload the photo, so it wasn't added to your projects. Please try again.\n\n" + uploadError.message); return }
+      const { data } = supabase.storage.from('project-photos').getPublicUrl(fileName)
+      photo_url = data.publicUrl
     }
 
     const { error } = await supabase.from('projects').insert({
       item_name: portfolioProjectName,
       customer_name: portfolioOrder.customer || '',
-      project_date: portfolioOrder.dueDate || new Date().toISOString().split('T')[0],
+      project_date: portfolioOrder.dueDate || todayStr(),
       photo_url,
       order_id: portfolioOrder.id,
     })
@@ -358,7 +406,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   }
 
   const ordersByDate = (date) => {
-    const dateStr = date.toISOString().split('T')[0]
+    const dateStr = toKey(date)
     return orders.filter(o => o.dueDate === dateStr)
   }
 
@@ -650,27 +698,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: change.paid, amountPaid: change.amount_paid } : o))
   }
 
-  // ---- grouping + search (search matches customer or any item name) ----
-  const grouped = useMemo(() => {
-    const map = {};
-    orders
-      .filter(o => {
-        if (!search) return true
-        const q = search.toLowerCase()
-        const customerMatch = o.customer?.toLowerCase().includes(q)
-        const itemMatch = o.items.some(it => it.item_name?.toLowerCase().includes(q))
-        return customerMatch || itemMatch
-      })
-      .forEach((o) => {
-        (map[o.dueDate] = map[o.dueDate] || []).push(o);
-      });
-    return Object.keys(map)
-      .sort()
-      .map((date) => ({
-        date,
-        items: map[date].sort((a, b) => a.createdAt - b.createdAt),
-      }));
-  }, [orders, search]);
+  // ---- grouping + search ----
+  const grouped = useMemo(() => groupByDay(orders, search), [orders, search]);
 
   const today = todayStr();
   const tomorrow = toKey(new Date(new Date().setDate(new Date().getDate() + 1)));
@@ -719,11 +748,16 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
   // ---- PDF export ----
   const exportPDF = async () => {
-    const allBuildIds = orders.flatMap(o => o.items.map(it => it.cake_build_id)).filter(Boolean)
+    const list = older === 'loaded' ? orders : await (wantAll.current ? loadOrders() : loadAll())
+    if (!list) return // the load already showed why
+    const allBuildIds = list.flatMap(o => o.items.map(it => it.cake_build_id)).filter(Boolean)
     let exportCakeBuilds = {}
     if (allBuildIds.length > 0) {
-      const { data: builds } = await supabase.from('cake_builds').select('*').in('id', allBuildIds)
-      const { data: tiers } = await supabase.from('cake_tiers').select('*').in('build_id', allBuildIds).order('tier_order')
+      // read them all: a long history has too many ids to list in one request
+      const [{ data: builds }, { data: tiers }] = await Promise.all([
+        readPages(() => supabase.from('cake_builds').select('*').order('id')),
+        readPages(() => supabase.from('cake_tiers').select('*').order('build_id').order('tier_order')),
+      ])
       allBuildIds.forEach(id => {
         const build = builds?.find(b => b.id === id)
         const buildTiers = tiers?.filter(t => t.build_id === id) || []
@@ -745,7 +779,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         if (y > 280 - lines * 5) { doc.addPage(); y = 20 }
       }
 
-      grouped.forEach(({ date, items }) => {
+      groupByDay(list, search).forEach(({ date, items }) => {
         checkPage(2)
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(13)
@@ -1163,7 +1197,11 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               {/* header with month nav */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                 <button
-                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}
+                  onClick={() => {
+                    const month = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1)
+                    setCalendarMonth(month)
+                    if (toKey(month) < recentStart()) loadAll()
+                  }}
                   style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
                 >‹</button>
                 <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 28, color: 'var(--ink)' }}>
@@ -1174,6 +1212,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
                 >›</button>
               </div>
+
+              {older === 'loading' && <div role="status" style={{ fontSize: 13, color: 'var(--ink-soft)', textAlign: 'center', marginBottom: 8 }}>Loading older orders…</div>}
 
               {/* weekday labels */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 6 }}>
@@ -1418,7 +1458,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         <input
           className="ss-search"
           value={search}
-          onChange={e => setSearch(e.target.value)}
+          onChange={e => { setSearch(e.target.value); if (e.target.value) loadAll() }}
           placeholder="Search customers or items"
         />
 
@@ -1829,6 +1869,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         {/* LIST */}
         {loading ? (
           <div className="ss-empty">Loading…</div>
+        ) : grouped.length === 0 && older === 'loading' ? (
+          <div className="ss-empty" role="status">Checking older orders…</div>
         ) : grouped.length === 0 ? (
           <div className="ss-card ss-empty">
             <div className="big">{search ? 'No orders match that search' : 'Your first order goes here'}</div>
@@ -1860,6 +1902,12 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 </button>
                 {(showDone || search) && <div className="ss-extra">{sections.done.map(renderDay)}</div>}
               </>
+            )}
+
+            {older !== 'loaded' && (
+              <button type="button" className="ss-gear" disabled={older === 'loading'} onClick={() => { setShowDone(true); loadAll() }}>
+                {older === 'loading' ? 'Loading older orders…' : `Show finished orders from before ${parseKey(recentStart()).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`}
+              </button>
             )}
           </>
         )}
