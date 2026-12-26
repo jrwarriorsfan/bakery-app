@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { readPages } from './orders.js'
 
 // Every table the app reads. Add new tables here so they get backed up too.
 const TABLES = [
@@ -8,15 +9,12 @@ const TABLES = [
   'subcategories', 'subcategory_options', 'settings',
 ]
 
-// Supabase returns at most 1000 rows per request, so read each table in pages.
+// every row of a table, or throws; the database's own count proves none are missing
 async function readAll(table) {
-  const rows = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from(table).select('*').range(from, from + 999)
-    if (error) throw new Error(`${table}: ${error.message}`)
-    rows.push(...data)
-    if (data.length < 1000) return rows
-  }
+  const { data, count, error } = await readPages(() => supabase.from(table).select('*', { count: 'exact' }).order('id'))
+  if (error) throw new Error(`${table}: ${error.message}`)
+  if (new Set(data.map(r => r.id)).size !== count) throw new Error(`${table}: read ${data.length} of ${count} records`)
+  return data
 }
 
 // Downloads one JSON file with every row. Photos stay in storage; their links are in the rows.

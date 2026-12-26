@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
+import { readPages } from './orders.js'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
@@ -129,7 +130,7 @@ const duplicateOrder = async (order) => {
   useKeep({ customers, customersOrders: allOrders })
 
   useEffect(() => {
-    supabase.from('orders').select('*').then(({ data }) => {
+    readPages(() => supabase.from('orders').select('customer_id, paid, price, amount_paid').order('id')).then(({ data }) => {
       if (data) setAllOrders(data)
     })
   }, [])
