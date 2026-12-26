@@ -9,7 +9,7 @@ export async function readPages(query) {
     const page = await query().range(from, from + 999)
     if (page.error) return { data: null, error: page.error }
     data.push(...page.data)
-    if (page.data.length < 1000) return { data, error: null }
+    if (page.data.length < 1000) return { data, count: page.count, error: null } // count: only if the query asks for it
   }
 }
 
