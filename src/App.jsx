@@ -1,14 +1,24 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { supabase } from './supabase'
+import { clearKept } from './kept.js'
 import Login from './Login.jsx'
 // each page loads only when it is first opened, so the app starts faster
-const Dashboard = lazy(() => import('./Dashboard.jsx'))
-const SweetSchedule = lazy(() => import('./SweetSchedule.jsx'))
-const Customers = lazy(() => import('./Customers.jsx'))
-const Recipes = lazy(() => import('./Recipes.jsx'))
-const Projects = lazy(() => import('./Projects.jsx'))
-const Notes = lazy(() => import('./Notes.jsx'))
-const CakeBuilder = lazy(() => import('./CakeBuilder.jsx'))
+const PAGES = {
+  home: () => import('./Dashboard.jsx'),
+  orders: () => import('./SweetSchedule.jsx'),
+  customers: () => import('./Customers.jsx'),
+  recipes: () => import('./Recipes.jsx'),
+  projects: () => import('./Projects.jsx'),
+  notes: () => import('./Notes.jsx'),
+  cakebuilder: () => import('./CakeBuilder.jsx'),
+}
+const Dashboard = lazy(PAGES.home)
+const SweetSchedule = lazy(PAGES.orders)
+const Customers = lazy(PAGES.customers)
+const Recipes = lazy(PAGES.recipes)
+const Projects = lazy(PAGES.projects)
+const Notes = lazy(PAGES.notes)
+const CakeBuilder = lazy(PAGES.cakebuilder)
 import Logo from './assets/Logo.jsx'
 import IconHome from './assets/icons/IconRecipes.jsx' // placeholder, see note below
 import IconRecipes from './assets/icons/IconRecipes.jsx'
@@ -23,6 +33,9 @@ import { downloadBackup } from './backup.js'
 // The open tab lives in the address (#orders), so the phone's back button and swipe-back move between tabs
 const TABS = ['home', 'orders', 'customers', 'recipes', 'cakebuilder', 'projects', 'notes']
 const tabFromHash = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home'
+// a failed early download is harmless: opening the page tries again
+const preload = (t) => PAGES[t]().catch(() => {})
+preload(tabFromHash()) // start on the first page now instead of after the sign-in check
 
 function App() {
   const [session, setSession] = useState(null)
@@ -43,7 +56,8 @@ function App() {
       setSession(session)
       setLoading(false)
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') clearKept()
       setSession(session)
     })
     return () => subscription.unsubscribe()
@@ -54,6 +68,14 @@ function App() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  // once the first page has had time to load, download the others so they open without a wait
+  const signedIn = !!session
+  useEffect(() => {
+    if (!signedIn) return
+    const id = setTimeout(() => TABS.forEach(preload), 1000)
+    return () => clearTimeout(id)
+  }, [signedIn])
 
   if (loading) return null
   if (!session) return <Login />

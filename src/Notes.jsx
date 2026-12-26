@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
+import { kept, useKeep } from './kept.js'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 
 export default function Notes() {
-  const [notes, setNotes] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [notes, setNotes] = useState(kept.notes ?? [])
+  const [loading, setLoading] = useState(notes.length === 0)
   const [input, setInput] = useState('')
+
+  useKeep({ notes })
 
   useEffect(() => {
     loadNotes()

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
+import { kept, useKeep } from './kept.js'
 import SectionDivider from './SectionDivider.jsx'
 import IconRecipes from './assets/icons/IconRecipes.jsx'
 import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
@@ -54,25 +55,27 @@ function CountUp({ value, format = n => Math.round(n) }) {
 }
 
 export default function Dashboard({ onNavigate }) {
-  const [orders, setOrders] = useState([])
-  const [settings, setSettings] = useState({ bakerName: '', dailyCapacity: 3 })
-  const [loading, setLoading] = useState(true)
+  const [orders, setOrders] = useState(kept.homeOrders ?? [])
+  const [settings, setSettings] = useState(kept.homeSettings ?? { bakerName: '', dailyCapacity: 3 })
+  const [loading, setLoading] = useState(orders.length === 0)
 
-  const [subcategories, setSubcategories] = useState([])
-  const [subcategoryOptions, setSubcategoryOptions] = useState([])
+  const [subcategories, setSubcategories] = useState(kept.subcategories ?? [])
+  const [subcategoryOptions, setSubcategoryOptions] = useState(kept.subcategoryOptions ?? [])
 
-  const [pinnedNotes, setPinnedNotes] = useState([])
-  const [recentProject, setRecentProject] = useState(null)
+  const [pinnedNotes, setPinnedNotes] = useState(kept.homePinnedNotes ?? [])
+  const [recentProject, setRecentProject] = useState(kept.homeRecentProject ?? null)
 
   const [viewOrder, setViewOrder] = useState(null)
   const [viewPhoto, setViewPhoto] = useState(null)
   const [orderSupplies, setOrderSupplies] = useState([])
   const [cakeBuilds, setCakeBuilds] = useState({})
-  const [nextUpCake, setNextUpCake] = useState(null)
+  const [nextUpCake, setNextUpCake] = useState(kept.homeNextUpCake ?? null)
+
+  useKeep({ homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeRecentProject: recentProject, homeNextUpCake: nextUpCake })
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const { data: { session: { user } } } = await supabase.auth.getSession() // saved on the device, no request
 
       const [ordersRes, itemsRes, settingsRes, subRes, optRes, notesRes, projectsRes, customersRes] = await Promise.all([
         supabase.from('orders').select('*').order('due_date', { ascending: true }),
@@ -122,8 +125,10 @@ export default function Dashboard({ onNavigate }) {
   const loadCakeBuilds = async (order) => {
     const buildIds = order.items.map(it => it.cake_build_id).filter(Boolean)
     if (buildIds.length === 0) { setCakeBuilds({}); return }
-    const { data: builds } = await supabase.from('cake_builds').select('*').in('id', buildIds)
-    const { data: tiers } = await supabase.from('cake_tiers').select('*').in('build_id', buildIds).order('tier_order')
+    const [{ data: builds }, { data: tiers }] = await Promise.all([
+      supabase.from('cake_builds').select('*').in('id', buildIds),
+      supabase.from('cake_tiers').select('*').in('build_id', buildIds).order('tier_order'),
+    ])
     const map = {}
     buildIds.forEach(id => {
       const build = builds?.find(b => b.id === id)

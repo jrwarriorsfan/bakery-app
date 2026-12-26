@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from './supabase'
+import { kept, useKeep } from './kept.js'
+import { shrinkPhoto } from './photo.js'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import Icon from './Icon.jsx'
 
 export default function Projects({ onViewOrder, pendingProjectView, onProjectViewed }) {
-  const [projects, setProjects] = useState([])
+  const [projects, setProjects] = useState(kept.projects ?? [])
   const [selected, setSelected] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(projects.length === 0)
   const [adding, setAdding] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [form, setForm] = useState({ item_name: '', customer_name: '', project_date: '', notes: '' })
@@ -16,6 +18,8 @@ export default function Projects({ onViewOrder, pendingProjectView, onProjectVie
   const [editForm, setEditForm] = useState({ item_name: '', customer_name: '', project_date: '', notes: '' })
   const [linkedOrder, setLinkedOrder] = useState(null)
   const fileRef = useRef()
+
+  useKeep({ projects })
 
   useEffect(() => {
     loadProjects()
@@ -59,11 +63,12 @@ export default function Projects({ onViewOrder, pendingProjectView, onProjectVie
   let photo_url = null
 
   if (photoFile) {
-    const ext = photoFile.name.split('.').pop()
+    const photo = await shrinkPhoto(photoFile)
+    const ext = photo.name.split('.').pop()
     const fileName = `${Date.now()}.${ext}`
     const { error: uploadError } = await supabase.storage
       .from('project-photos')
-      .upload(fileName, photoFile)
+      .upload(fileName, photo)
     if (uploadError) {
       alert("Couldn't upload the photo, so the project wasn't saved. Please try again.\n\n" + uploadError.message)
       setUploading(false)
@@ -245,7 +250,7 @@ export default function Projects({ onViewOrder, pendingProjectView, onProjectVie
                 }
               }}>
               {p.photo_url
-                ? <img src={p.photo_url} alt={p.item_name} />
+                ? <img loading="lazy" src={p.photo_url} alt={p.item_name} />
                 : <div className="no-photo"><Icon name="cake" size={32} /></div>
               }
               <div className="overlay">

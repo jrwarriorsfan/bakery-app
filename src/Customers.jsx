@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
+import { kept, useKeep } from './kept.js'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
@@ -41,10 +42,10 @@ const statusColors = { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', 
 const statusText = { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }
 
 export default function Customers({ onNavigate, onViewProject }) {
-  const [customers, setCustomers] = useState([])
+  const [customers, setCustomers] = useState(kept.customers ?? [])
   const [selected, setSelected] = useState(null)
   const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(customers.length === 0)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
@@ -64,13 +65,12 @@ const loadOrders = async (customerId) => {
   if (error) return
 
   const orderIds = ordersData.map(o => o.id)
-  const { data: itemsData } = orderIds.length > 0
-    ? await supabase.from('order_items').select('*').in('order_id', orderIds)
-    : { data: [] }
-
-  const { data: projectsData } = orderIds.length > 0
-    ? await supabase.from('projects').select('id, order_id').in('order_id', orderIds)
-    : { data: [] }
+  const [{ data: itemsData }, { data: projectsData }] = orderIds.length > 0
+    ? await Promise.all([
+        supabase.from('order_items').select('*').in('order_id', orderIds),
+        supabase.from('projects').select('id, order_id').in('order_id', orderIds),
+      ])
+    : [{ data: [] }, { data: [] }]
 
   const merged = ordersData.map(o => ({
     ...o,
@@ -125,7 +125,8 @@ const duplicateOrder = async (order) => {
   if (onNavigate) onNavigate('orders')
 }
 
-  const [allOrders, setAllOrders] = useState([])
+  const [allOrders, setAllOrders] = useState(kept.customersOrders ?? [])
+  useKeep({ customers, customersOrders: allOrders })
 
   useEffect(() => {
     supabase.from('orders').select('*').then(({ data }) => {
