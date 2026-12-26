@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from './supabase'
+import { kept, useKeep } from './kept.js'
+import { shrinkPhoto } from './photo.js'
 import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
@@ -40,13 +42,13 @@ const blankItemRow = () => ({
 
 // ---- component -----------------------------------------------------------
 export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
-  const [orders, setOrders] = useState([]); // each order has .items: []
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [loading, setLoading] = useState(true);
+  const [orders, setOrders] = useState(kept.orders ?? []); // each order has .items: []
+  const [settings, setSettings] = useState(kept.ordersSettings ?? DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(orders.length === 0);
   const [editingId, setEditingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [customers, setCustomers] = useState([]);
-  const [recipes, setRecipes] = useState([]);
+  const [customers, setCustomers] = useState(kept.customers ?? []);
+  const [recipes, setRecipes] = useState(kept.recipes ?? []);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState(null); // { text, action?: { label, run } }
   const toastTimer = useRef(null)
@@ -61,8 +63,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [viewOrder, setViewOrder] = useState(null);
   const [viewPhoto, setViewPhoto] = useState(null);
   const [orderSupplies, setOrderSupplies] = useState([]);
-  const [subcategories, setSubcategories] = useState([])
-  const [subcategoryOptions, setSubcategoryOptions] = useState([])
+  const [subcategories, setSubcategories] = useState(kept.subcategories ?? [])
+  const [subcategoryOptions, setSubcategoryOptions] = useState(kept.subcategoryOptions ?? [])
   const [cakeBuilderFor, setCakeBuilderFor] = useState(null)
   const [cakeBuilds, setCakeBuilds] = useState({})
   const [selectMode, setSelectMode] = useState(false)
@@ -110,18 +112,15 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   // ---- load orders + their items ----
   const loadOrders = async () => {
     try {
-      const { data: ordersData, error } = await supabase
-        .from('orders')
-        .select('*')
-        .order('due_date', { ascending: true })
+      const [{ data: ordersData, error }, { data: itemsData, error: itemsErr }] = await Promise.all([
+        supabase.from('orders').select('*').order('due_date', { ascending: true }),
+        supabase.from('order_items').select('*'),
+      ])
       if (error) throw error
-
-      const { data: itemsData, error: itemsErr } = await supabase
-        .from('order_items')
-        .select('*')
       if (itemsErr) throw itemsErr
 
-      const mapped = ordersData.map(o => ({
+      // an order deleted while this was loading stays hidden during its undo window
+      const mapped = ordersData.filter(o => o.id !== pendingDelete.current?.order.id).map(o => ({
         id: o.id,
         customer: o.customer_name,
         contact: o.contact,
@@ -143,6 +142,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       setLoading(false)
     }
   }
+
+  useKeep({ orders, ordersSettings: settings, customers, recipes, subcategories, subcategoryOptions })
 
   useEffect(() => { loadOrders() }, [])
 
@@ -170,8 +171,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      const { data: { session } } = await supabase.auth.getSession() // saved on the device, no request
+      if (!session) return
+      const { user } = session
       const { data } = await supabase.from('settings').select('*').eq('user_id', user.id).single()
       if (data) setSettings({ bakerName: data.baker_name || '', dailyCapacity: data.daily_capacity || 3 })
     })()
@@ -259,8 +261,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const buildIds = order.items.map(it => it.cake_build_id).filter(Boolean)
     if (buildIds.length === 0) { setCakeBuilds({}); return }
 
-    const { data: builds } = await supabase.from('cake_builds').select('*').in('id', buildIds)
-    const { data: tiers } = await supabase.from('cake_tiers').select('*').in('build_id', buildIds).order('tier_order')
+    const [{ data: builds }, { data: tiers }] = await Promise.all([
+      supabase.from('cake_builds').select('*').in('id', buildIds),
+      supabase.from('cake_tiers').select('*').in('build_id', buildIds).order('tier_order'),
+    ])
 
     const map = {}
     buildIds.forEach(id => {
@@ -305,11 +309,12 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     let photo_url = null
 
     if (portfolioPhoto) {
-      const ext = portfolioPhoto.name.split('.').pop()
+      const photo = await shrinkPhoto(portfolioPhoto)
+      const ext = photo.name.split('.').pop()
       const fileName = `project-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
       const { error: uploadError } = await supabase.storage
         .from('project-photos')
-        .upload(fileName, portfolioPhoto)
+        .upload(fileName, photo)
       if (!uploadError) {
         const { data } = supabase.storage.from('project-photos').getPublicUrl(fileName)
         photo_url = data.publicUrl
@@ -364,9 +369,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
     let inspiration_photo_url = form.inspiration_photo_url || null
     if (inspoFile) {
-      const ext = inspoFile.name.split('.').pop()
+      const photo = await shrinkPhoto(inspoFile)
+      const ext = photo.name.split('.').pop()
       const fileName = `inspo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-      const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, inspoFile)
+      const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, photo)
       if (uploadError) { alert("Couldn't upload the photo, so the order wasn't saved. Please try again.\n\n" + uploadError.message); return }
       const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
       inspiration_photo_url = data.publicUrl
@@ -426,9 +432,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           await supabase.from('order_item_photos').insert({ order_item_id: newItems[i].id, photo_url: p.photo_url })
         }
         for (const photo of (row.photos || []).filter(p => p.file)) {
-          const ext = photo.file.name.split('.').pop()
+          const file = await shrinkPhoto(photo.file)
+          const ext = file.name.split('.').pop()
           const fileName = `item-${newItems[i].id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-          const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, photo.file)
+          const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, file)
           if (uploadError) { failedPhotos++; continue }
           const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
           await supabase.from('order_item_photos').insert({ order_item_id: newItems[i].id, photo_url: data.publicUrl })
@@ -1134,7 +1141,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
                     >
                       {p.photo_url && (
-                        <img src={p.photo_url} alt={p.item_name} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
+                        <img loading="lazy" src={p.photo_url} alt={p.item_name} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
                       )}
                       <div>
                         <div style={{ fontSize: 14, fontWeight: 600 }}>{p.item_name}</div>

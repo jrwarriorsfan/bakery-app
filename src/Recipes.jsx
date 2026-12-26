@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
+import { kept, useKeep } from './kept.js'
+import { shrinkPhoto } from './photo.js'
 import Categories from './Categories.jsx'
 import IconRecipes from './assets/icons/IconRecipes.jsx'
 import Icon from './Icon.jsx'
@@ -13,7 +15,8 @@ const fmt = n => String(+Number(n).toFixed(2)) // 0.5 -> "0.5", 2.6667 -> "2.67"
 const mins = m => (m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`)
 
 // returns the photo's public link, or throws
-const uploadPhoto = async (file, prefix) => {
+const uploadPhoto = async (original, prefix) => {
+  const file = await shrinkPhoto(original)
   const fileName = `${prefix}-${Date.now()}.${file.name.split('.').pop()}`
   const { error } = await supabase.storage.from('project-photos').upload(fileName, file)
   if (error) throw error
@@ -21,10 +24,10 @@ const uploadPhoto = async (file, prefix) => {
 }
 
 export default function Recipes() {
-  const [recipes, setRecipes] = useState([])
+  const [recipes, setRecipes] = useState(kept.recipes ?? [])
   const [selected, setSelected] = useState(null)
   const [ingredients, setIngredients] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(recipes.length === 0)
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(BLANK)
   const [ingredientRows, setIngredientRows] = useState([BLANK_ROW])
@@ -40,7 +43,9 @@ export default function Recipes() {
   const [baking, setBaking] = useState(false)
   const [search, setSearch] = useState('')
   const [showCategories, setShowCategories] = useState(false)
-  const [categories, setCategories] = useState([])
+  const [categories, setCategories] = useState(kept.categories ?? [])
+
+  useKeep({ recipes, categories })
 
   useEffect(() => {
     loadRecipes()
