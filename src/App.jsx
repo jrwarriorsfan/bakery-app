@@ -28,6 +28,7 @@ import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
+import CalendarLink from './CalendarLink.jsx'
 import { downloadBackup } from './backup.js'
 
 // The open tab lives in the address (#orders), so the phone's back button and swipe-back move between tabs
@@ -44,6 +45,7 @@ function App() {
   const setTab = (t) => { if (t !== tab) location.hash = t === 'home' ? '' : t }
   const [menuOpen, setMenuOpen] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
+  const [showCalendarLink, setShowCalendarLink] = useState(false)
   const settingsLabel = (t) => {
     const labels = { home: 'Home', orders: 'Orders', customers: 'Customers', recipes: 'Recipes', cakebuilder: 'Cake Builder', projects: 'Projects', notes: 'Notes' }
     return labels[t] || ''
@@ -147,6 +149,16 @@ function App() {
               </button>
             ))}
             <button
+              onClick={() => { setShowCalendarLink(true); setMenuOpen(false) }}
+              style={{
+                display: 'block', width: '100%', textAlign: 'left', padding: '14px 18px',
+                fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
+                border: 'none', borderBottom: '1px solid var(--line)', cursor: 'pointer', background: 'transparent', color: 'var(--ink)',
+              }}
+            >
+              Orders on your calendar
+            </button>
+            <button
               disabled={backingUp}
               onClick={async () => {
                 setBackingUp(true)
@@ -175,6 +187,8 @@ function App() {
           </div>
         </>
       )}
+
+      {showCalendarLink && <CalendarLink onClose={() => setShowCalendarLink(false)} />}
 
       <Suspense fallback={null}>
         {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} onViewProject={viewProject} /></div>}

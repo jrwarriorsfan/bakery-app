@@ -1,0 +1,3 @@
+# Calendar apps can't sign in, so this function checks the secret key in the link instead.
+[functions.calendar]
+verify_jwt = false

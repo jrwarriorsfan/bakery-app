@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import { readPages } from './orders.js'
 
 // Every table the app reads. Add new tables here so they get backed up too.
+// calendar_links is left out on purpose: it holds only the secret calendar link, which can be remade.
 const TABLES = [
   'orders', 'order_items', 'order_item_photos', 'order_supplies',
   'customers', 'recipes', 'recipe_ingredients', 'categories',
