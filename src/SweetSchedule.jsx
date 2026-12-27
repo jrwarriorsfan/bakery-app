@@ -735,7 +735,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const extraOn = (key) => extras[key] ?? extraHasData[key]
   const formSummary = [
     form.customer?.split(' ')[0],
-    validItemRows.length ? `${validItemRows[0].quantity}× ${validItemRows[0].item_name}${validItemRows.length > 1 ? ` +${validItemRows.length - 1}` : ''}` : '',
+    validItemRows.length ? `${validItemRows[0].quantity || 1}× ${validItemRows[0].item_name}${validItemRows.length > 1 ? ` +${validItemRows.length - 1}` : ''}` : '',
     form.dueDate ? parseKey(form.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '',
     form.price ? `$${Number(form.price).toFixed(2)}` : '',
   ].filter(Boolean).join(' · ')
@@ -1608,8 +1608,9 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                     <input
                       className="item-qty"
                       type="number" min="1"
+                      placeholder="1" aria-label="Amount"
                       value={row.quantity}
-                      onChange={e => updateItemRow(row.uid, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                      onChange={e => updateItemRow(row.uid, { quantity: e.target.value && Math.max(1, Number(e.target.value)) })}
                     />
                     {itemRows.length > 1 && (
                       <button className="ss-icon" type="button" aria-label="Remove item" onClick={() => removeItemRow(row.uid)}><Icon name="x" /></button>
