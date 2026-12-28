@@ -5,7 +5,11 @@ import { readPages, notDeleted } from './orders.js'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
+import Connections from './Connections.jsx'
+import { profileUrl } from './social.js'
 import { payLabel, received } from './payment.js'
+
+const BLANK = { name: '', phone: '', notes: '', favorite_items: '', allergies: '', instagram: '', facebook: '' }
 
 const COLORS = [
   '#C8643C', '#B5394F', '#6F8C57', '#4A7FA5', '#8B5E9E',
@@ -50,7 +54,7 @@ export default function Customers({ onNavigate, onViewProject }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
-  const [form, setForm] = useState({ name: '', phone: '', notes: '', favorite_items: '', allergies: '' })
+  const [form, setForm] = useState(BLANK)
 
   useEffect(() => { loadCustomers() }, [])
 
@@ -153,26 +157,32 @@ const duplicateOrder = async (order) => {
     }
   }
 
+  const linksOk = () => {
+    const bad = ['instagram', 'facebook'].find(site => form[site].trim() && !profileUrl(site, form[site]))
+    if (bad) alert(`That ${bad === 'instagram' ? 'Instagram' : 'Facebook'} doesn't look right. Enter their username or paste the link to their profile.`)
+    return !bad
+  }
+
   const addCustomer = async () => {
-    if (!form.name.trim()) return
+    if (!form.name.trim() || !linksOk()) return
     const color = getColor()
     const { data, error } = await supabase
       .from('customers')
-      .insert({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null, color })
+      .insert({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null, instagram: form.instagram.trim() || null, facebook: form.facebook.trim() || null, color })
       .select().single()
     if (error) alert("Couldn't save the customer: " + error.message)
     else {
       setCustomers(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)))
-      setForm({ name: '', phone: '', notes: '', favorite_items: '', allergies: '' })
+      setForm(BLANK)
       setAdding(false)
     }
   }
 
   const saveEdit = async () => {
-    if (!form.name.trim()) return
+    if (!form.name.trim() || !linksOk()) return
     const { error } = await supabase
       .from('customers')
-      .update({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null })
+      .update({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null, instagram: form.instagram.trim() || null, facebook: form.facebook.trim() || null })
       .eq('id', selected.id)
     if (error) alert("Couldn't save the changes: " + error.message)
     else {
@@ -227,6 +237,8 @@ const duplicateOrder = async (order) => {
         { label: 'Phone', key: 'phone', placeholder: '555-0192' },
         { label: 'Favorite items', key: 'favorite_items', placeholder: 'chocolate chip cookies, tres leches...' },
         { label: 'Allergies', key: 'allergies', placeholder: 'peanuts, dairy...', full: true },
+        { label: 'Instagram', key: 'instagram', placeholder: 'username or profile link' },
+        { label: 'Facebook', key: 'facebook', placeholder: 'paste profile link' },
         { label: 'Notes', key: 'notes', placeholder: 'preferences, delivery details...', full: true },
       ].map(f => (
         <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, gridColumn: f.full ? '1 / -1' : 'auto' }}>
@@ -337,7 +349,7 @@ const duplicateOrder = async (order) => {
                       {/* action buttons */}
                       <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
                         <button
-                          onClick={() => { setEditing(true); setForm({ name: c.name, phone: c.phone || '', notes: c.notes || '', favorite_items: c.favorite_items || '', allergies: c.allergies || '' }) }}
+                          onClick={() => { setEditing(true); setForm({ name: c.name, phone: c.phone || '', notes: c.notes || '', favorite_items: c.favorite_items || '', allergies: c.allergies || '', instagram: c.instagram || '', facebook: c.facebook || '' }) }}
                           style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 9, padding: '7px 14px', fontFamily: 'inherit', fontWeight: 700, fontSize: 12, cursor: 'pointer', color: 'var(--ink)' }}
                         >
                           Edit
@@ -349,6 +361,8 @@ const duplicateOrder = async (order) => {
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="star" size={14} fill={!!c.favorite} />{c.favorite ? 'Favorited' : 'Add to favorites'}</span>
                         </button>
                       </div>
+
+                      <Connections customer={c} />
 
                       {c.notes && (
                         <div style={{ fontSize: 13, color: 'var(--ink-soft)', fontStyle: 'italic', marginBottom: 12, padding: '10px 12px', background: 'var(--card)', borderRadius: 10 }}>{c.notes}</div>

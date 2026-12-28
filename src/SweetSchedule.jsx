@@ -8,6 +8,8 @@ import CakeBuilder from './CakeBuilder.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
+import Connections from './Connections.jsx'
+import { dialable } from './social.js'
 import ShoppingList from './ShoppingList.jsx'
 import { payLabel, isPaidInFull } from './payment.js'
 import CakeSketch from './CakeSketch.jsx'
@@ -627,7 +629,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const first = (o.customer || '').split(' ')[0]
     const what = o.items.map(it => `${it.quantity > 1 ? it.quantity + ' ' : ''}${it.item_name}`).join(', ')
     const body = `Hi${first ? ' ' + first : ''}, your order${what ? ` (${what})` : ''} is ready for pickup. Thank you, ${settings.bakerName || 'Baking Up Joy'}`
-    return `sms:${phoneFor(o).replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
+    return `sms:${dialable(phoneFor(o))}?&body=${encodeURIComponent(body)}`
   }
 
   const cycleStatus = async (id) => {
@@ -1304,6 +1306,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.dueDate)}</div>
                 <Allergy text={allergiesFor(viewOrder)} style={{ marginTop: 0, marginBottom: 14 }} />
+                <Connections customer={customers.find(c => c.id === viewOrder.customer_id)} phone={phoneFor(viewOrder)} />
                 {phoneFor(viewOrder) && (
                   <a href={pickupText(viewOrder)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none', marginBottom: 16 }}>
                     <Icon name="message" /> Text: ready for pickup

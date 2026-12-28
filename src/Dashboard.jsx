@@ -10,6 +10,7 @@ import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
+import Connections from './Connections.jsx'
 import CakeSketch from './CakeSketch.jsx'
 import PhotoAlbum from './PhotoAlbum.jsx'
 import { payLabel, received } from './payment.js'
@@ -87,7 +88,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
         supabase.from('subcategory_options').select('*'),
         supabase.from('notes').select('*').eq('pinned', true).order('created_at', { ascending: false }),
         supabase.from('projects').select('id, item_name, photo_url').not('photo_url', 'is', null).order('created_at', { ascending: false }).limit(12),
-        supabase.from('customers').select('id, allergies'),
+        supabase.from('customers').select('*'),
       ])
       if (customersRes.error) alert("Couldn't load allergy info, so warnings won't show. Please refresh.\n\n" + customersRes.error.message)
 
@@ -98,6 +99,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
           contact: o.contact,
           customer_id: o.customer_id,
           allergies: customersRes.data?.find(c => c.id === o.customer_id)?.allergies,
+          connections: customersRes.data?.find(c => c.id === o.customer_id),
           due_date: o.due_date,
           notes: o.notes,
           status: o.status,
@@ -348,6 +350,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
               <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>{viewOrder.contact || ''}</div>
               <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.due_date)}</div>
               <Allergy text={viewOrder.allergies} style={{ marginTop: 0, marginBottom: 14 }} />
+              <Connections customer={viewOrder.connections} phone={viewOrder.contact || viewOrder.connections?.phone} />
 
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
