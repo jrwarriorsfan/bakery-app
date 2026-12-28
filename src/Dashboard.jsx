@@ -243,7 +243,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
         <button type="button" onClick={() => openOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {relDay(nextUp.due_date)}</div>
-            <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 32, lineHeight: 1.1, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
+            <div style={{ fontSize: 20, lineHeight: 1.3, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
             <div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>
               for {nextUp.customer || 'a customer'} · {nextUp.status}{nextUp.price ? ` · $${Number(nextUp.price).toFixed(2)}` : ''}
             </div>
