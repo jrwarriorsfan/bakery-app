@@ -10,6 +10,7 @@ import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
 import ItemPhotos from './ItemPhotos.jsx'
+import { NewCustomer } from './CustomerForm.jsx'
 import { fetchItemPhotos, copyItemPhotos } from './orderPhotos.js'
 import CustomerMessage from './CustomerMessage.jsx'
 import { dialable } from './social.js'
@@ -109,7 +110,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   }
   const pendingDelete = useRef(null) // { order, timer }: gone from the screen, not yet from the database
   const [showQuickAdd, setShowQuickAdd] = useState(false);
-  const [quickName, setQuickName] = useState('');
   const [viewOrder, setViewOrder] = useState(null);
   const [viewPhoto, setViewPhoto] = useState(null);
   const [orderSupplies, setOrderSupplies] = useState([]);
@@ -593,6 +593,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     };
 
   const cancelEdit = () => {
+    setShowQuickAdd(false)
     setFormOpen(false)
     setExtras({})
     setEditingId(null)
@@ -1560,32 +1561,15 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
             {showQuickAdd && (
               <div className="ss-field full ss-extra" style={{ background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12, padding: 12 }}>
-                <label>New customer name</label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    value={quickName}
-                    onChange={e => setQuickName(e.target.value)}
-                    placeholder="Maria"
-                    style={{ flex: 1 }}
-                  />
-                  <button
-                    onClick={async () => {
-                      if (!quickName.trim()) return
-                      const { data, error } = await supabase.from('customers').insert({ name: quickName }).select().single()
-                      if (!error) {
-                        setCustomers(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)))
-                        setForm(f => ({ ...f, customer_id: data.id, customer: data.name }))
-                        setQuickName('')
-                        setShowQuickAdd(false)
-                      }
-                    }}
-                    className="ss-btn ss-btn-primary"
-                    type="button"
-                  >
-                    Save
-                  </button>
-                  <button onClick={() => { setShowQuickAdd(false); setQuickName('') }} className="ss-btn ss-btn-ghost" type="button">Cancel</button>
-                </div>
+                <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>New customer</div>
+                <NewCustomer
+                  onSaved={data => {
+                    setCustomers(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)))
+                    setForm(f => ({ ...f, customer_id: data.id, customer: data.name }))
+                    setShowQuickAdd(false)
+                  }}
+                  onCancel={() => setShowQuickAdd(false)}
+                />
               </div>
             )}
 
