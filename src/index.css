@@ -23,6 +23,11 @@ html {
   width: 100%;
 }
 
+/* iPhones zoom in on a box with text under 16px and stay zoomed; !important beats the smaller inline sizes */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
 body {
   margin: 0;
   padding: 0;

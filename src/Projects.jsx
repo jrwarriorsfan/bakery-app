@@ -190,7 +190,7 @@ export default function Projects({ onViewOrder, pendingProjectView, onProjectVie
             <input ref={fileRef} type="file" accept="image/*" onChange={handlePhotoChange} style={{ display: 'none' }} />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5, gridColumn: '1 / -1' }}>
               <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>What was it</label>
               <input value={form.item_name} onChange={e => setForm({ ...form, item_name: e.target.value })} placeholder="3-tier wedding cake" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
