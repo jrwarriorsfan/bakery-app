@@ -12,6 +12,7 @@ import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
 import ItemPhotos from './ItemPhotos.jsx'
+import { growFrom } from './motion.js'
 import { fetchItemPhotos } from './orderPhotos.js'
 import CustomerMessage from './CustomerMessage.jsx'
 import { withTime } from './pickup.js'
@@ -209,7 +210,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
   const relDay = (d) => d < today ? 'Past due' : d === today ? 'Today' : d === tom ? 'Tomorrow' : fmtDate(d)
 
   const orderRow = (o) => (
-    <div key={o.id} onClick={() => openOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
+    <div key={o.id} data-grow onClick={() => openOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
       <div style={{ flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>{itemSummary(o) || '—'}</div>
         <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {withTime(fmtDate(o.due_date), o.pickup_time)}</div>
@@ -346,8 +347,8 @@ export default function Dashboard({ onNavigate, onViewProject }) {
 
       {/* order detail modal */}
       {viewOrder && (
-        <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+        <div className="scrim" onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div ref={growFrom} onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
             {viewOrder.inspiration_photo_url && (
               <img src={viewOrder.inspiration_photo_url} alt="inspiration" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: '20px 20px 0 0', cursor: 'pointer' }} onClick={() => setViewPhoto(viewOrder.inspiration_photo_url)} />
             )}

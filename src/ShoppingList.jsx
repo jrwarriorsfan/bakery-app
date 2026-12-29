@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import Icon from './Icon.jsx'
+import { growFrom } from './motion.js'
 import { batchesFor, addUp } from './shopping.js'
 
 // Check marks and batch changes stay on this device so a reload in the store doesn't lose them.
@@ -56,15 +57,15 @@ export default function ShoppingList({ orders, through, onClose }) {
     return (
       <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48, borderTop: '1px solid var(--line)', fontSize: 16, cursor: 'pointer', color: on ? 'var(--ink-soft)' : 'var(--ink)' }}>
         <input type="checkbox" checked={on} onChange={() => save(key, !on)} style={{ width: 22, height: 22, accentColor: 'var(--accent)', flexShrink: 0 }} />
-        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', textDecoration: on ? 'line-through' : 'none' }}>{name}</span>
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}><span className={on ? 'strike on' : 'strike'}>{name}</span></span>
         <span style={{ color: 'var(--ink-soft)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{amount}</span>
       </label>
     )
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div role="dialog" aria-modal="true" aria-label="Shopping list" onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '88vh', overflowY: 'auto', padding: 20, boxSizing: 'border-box', fontFamily: 'var(--font-ui)', color: 'var(--ink)' }}>
+    <div className="scrim" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div ref={growFrom} role="dialog" aria-modal="true" aria-label="Shopping list" onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '88vh', overflowY: 'auto', padding: 20, boxSizing: 'border-box', fontFamily: 'var(--font-ui)', color: 'var(--ink)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
             <div style={{ fontFamily: 'var(--font-title)', fontSize: 32, fontWeight: 700, lineHeight: 1 }}>Shopping list</div>

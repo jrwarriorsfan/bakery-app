@@ -109,7 +109,7 @@ export default function BakingMode({ recipe, ingredients, scale, onClose }) {
                 {ingredients.map(ing => (
                   <label key={ing.id} style={{ display: 'flex', alignItems: 'center', gap: 14, minHeight: 52, borderTop: '1px solid var(--line)', fontSize: 19, cursor: 'pointer', color: checked[ing.id] ? 'var(--ink-soft)' : 'var(--ink)' }}>
                     <input type="checkbox" checked={!!checked[ing.id]} onChange={() => setChecked(c => ({ ...c, [ing.id]: !c[ing.id] }))} style={{ width: 24, height: 24, accentColor: 'var(--accent)', flexShrink: 0 }} />
-                    <span style={{ flex: 1, textDecoration: checked[ing.id] ? 'line-through' : 'none' }}>{ing.ingredient_name}</span>
+                    <span style={{ flex: 1 }}><span className={checked[ing.id] ? 'strike on' : 'strike'}>{ing.ingredient_name}</span></span>
                     {ing.quantity != null && <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--ink-soft)' }}>{fmt(ing.quantity * scale)} {ing.unit}</span>}
                   </label>
                 ))}
