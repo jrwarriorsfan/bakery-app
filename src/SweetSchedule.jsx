@@ -9,6 +9,7 @@ import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
+import CustomerMessage from './CustomerMessage.jsx'
 import { dialable } from './social.js'
 import { withTime } from './pickup.js'
 import ShoppingList from './ShoppingList.jsx'
@@ -54,6 +55,7 @@ const toOrder = (o) => ({
   customer_id: o.customer_id,
   dueDate: o.due_date,
   pickupTime: o.pickup_time,
+  customerMessage: o.customer_message,
   notes: o.notes,
   status: o.status,
   paid: o.paid,
@@ -137,6 +139,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [inspoFile, setInspoFile] = useState(null);
   const [inspoPreview, setInspoPreview] = useState(null);
   const inspoRef = useRef();
+  const openOrderId = useRef(null)
+  const [savingPhoto, setSavingPhoto] = useState(false)
 
   const [supplyRows, setSupplyRows] = useState([{ supply_name: '', quantity: '' }]);
 
@@ -146,6 +150,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     customer_id: null,
     dueDate: todayStr(),
     pickupTime: "",
+    customerMessage: "",
     notes: "",
     status: "New",
     paid: false,
@@ -295,6 +300,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
   // open the order details: supplies, cake designs, item photos and any linked project
   const openOrderView = (o) => {
+    openOrderId.current = o.id
     setViewOrder(o)
     loadOrderSupplies(o.id)
     loadCakeBuilds(o)
@@ -307,8 +313,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         setViewOrderItemPhotos(byItem)
       })
     }
-    setViewOrderProject(null)
-    supabase.from('projects').select('*').eq('order_id', o.id).maybeSingle().then(({ data }) => setViewOrderProject(data || null))
+    setViewOrderProject(undefined) // not known yet, so no final photo button that could make a second project
+    supabase.from('projects').select('*').eq('order_id', o.id).order('created_at').limit(1).then(({ data }) => setViewOrderProject(data?.[0] || null))
   }
 
   const loadCakeBuilds = async (order) => {
@@ -340,22 +346,60 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
 
+  // after marking orders done: offer to add the first one that isn't in her projects yet
+  const offerProject = async (done) => {
+    const { data } = await supabase.from('projects').select('order_id').in('order_id', done.map(o => o.id))
+    const order = done.find(o => !data?.some(p => p.order_id === o.id))
+    if (!order) return
+    setPortfolioOrder(order)
+    setPortfolioProjectName(order.customer || '')
+    setShowPortfolioPrompt(true)
+  }
+
   const markSelectedDone = async () => {
     if (selectedIds.length === 0) return
     const { error } = await supabase.from('orders').update({ status: 'Done' }).in('id', selectedIds)
     if (!error) {
       setOrders(prev => prev.map(o => selectedIds.includes(o.id) ? { ...o, status: 'Done' } : o))
-      // prompt for the first completed order
-      const firstOrder = orders.find(o => selectedIds.includes(o.id))
-      if (firstOrder) {
-        setPortfolioOrder(firstOrder)
-        setPortfolioProjectName(firstOrder.customer || '')
-        setShowPortfolioPrompt(true)
-      }
+      offerProject(orders.filter(o => selectedIds.includes(o.id)))
       setSelectedIds([])
       setSelectMode(false)
       showToast(`${selectedIds.length} order${selectedIds.length > 1 ? 's' : ''} marked done`)
     }
+  }
+
+  // returns the photo's public link, or null after showing why it failed
+  const uploadProjectPhoto = async (original) => {
+    const photo = await shrinkPhoto(original)
+    const ext = photo.name.split('.').pop()
+    const fileName = `project-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+    const { error } = await supabase.storage.from('project-photos').upload(fileName, photo)
+    if (error) { alert("Couldn't upload the photo, so it wasn't added to your projects. Please try again.\n\n" + error.message); return null }
+    return supabase.storage.from('project-photos').getPublicUrl(fileName).data.publicUrl
+  }
+
+  // a photo of the finished order: fills in its linked project, or makes one
+  const addFinalPhoto = async (file) => {
+    const order = viewOrder, project = viewOrderProject
+    setSavingPhoto(true)
+    const photo_url = await uploadProjectPhoto(file)
+    if (photo_url) {
+      const { data, error } = await (project
+        ? supabase.from('projects').update({ photo_url }).eq('id', project.id)
+        : supabase.from('projects').insert({
+            item_name: order.items.map(it => it.item_name).join(', ') || order.customer || 'Order',
+            customer_name: order.customer || '',
+            project_date: order.dueDate || todayStr(),
+            photo_url,
+            order_id: order.id,
+          })).select().single()
+      if (error) alert("Couldn't add the photo to your projects: " + error.message)
+      else {
+        if (openOrderId.current === order.id) setViewOrderProject(data) // she may have opened another order meanwhile
+        showToast('Final photo added')
+      }
+    }
+    setSavingPhoto(false)
   }
 
   const savePortfolioProject = async () => {
@@ -363,15 +407,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     let photo_url = null
 
     if (portfolioPhoto) {
-      const photo = await shrinkPhoto(portfolioPhoto)
-      const ext = photo.name.split('.').pop()
-      const fileName = `project-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-      const { error: uploadError } = await supabase.storage
-        .from('project-photos')
-        .upload(fileName, photo)
-      if (uploadError) { alert("Couldn't upload the photo, so it wasn't added to your projects. Please try again.\n\n" + uploadError.message); return }
-      const { data } = supabase.storage.from('project-photos').getPublicUrl(fileName)
-      photo_url = data.publicUrl
+      photo_url = await uploadProjectPhoto(portfolioPhoto)
+      if (!photo_url) return
     }
 
     const { error } = await supabase.from('projects').insert({
@@ -437,6 +474,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       customer_id: form.customer_id || null,
       due_date: form.dueDate,
       pickup_time: form.pickupTime || null,
+      customer_message: form.customerMessage.trim() || null,
       notes: form.notes,
       status: form.status || 'New',
       paid: isPaidInFull(form.price, form.amountPaid, form.paid),
@@ -544,6 +582,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       customer_id: o.customer_id || null,
       dueDate: o.dueDate,
       pickupTime: o.pickupTime?.slice(0, 5) || "", // the time box wants 16:30, the database gives 16:30:00
+      customerMessage: o.customerMessage || "",
       notes: o.notes,
       status: o.status,
       paid: o.paid,
@@ -646,11 +685,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const next = cycle[(cycle.indexOf(order.status) + 1) % cycle.length]
     await supabase.from('orders').update({ status: next }).eq('id', id)
     setOrders(prev => prev.map(o => o.id === id ? { ...o, status: next } : o))
-    if (next === 'Done') {
-      setPortfolioOrder(order)
-      setPortfolioProjectName(order.customer || '')
-      setShowPortfolioPrompt(true)
-    }
+    if (next === 'Done') offerProject([order])
   }
 
   const duplicateOrder = async (order) => {
@@ -1329,6 +1364,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                   </div>
                 )}
 
+                <CustomerMessage text={viewOrder.customerMessage} />
+
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
                   {viewOrder.items.map(it => {
@@ -1378,10 +1415,17 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Portfolio Project</div>
+                  {viewOrderProject !== undefined && !viewOrderProject?.photo_url && (
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, border: '1px dashed var(--accent)', borderRadius: 10, padding: '10px 14px', marginBottom: 8, fontSize: 13, fontWeight: 600, color: 'var(--accent)', cursor: 'pointer' }}>
+                      <Icon name="camera" /> {savingPhoto ? 'Saving photo…' : 'Add final photo'}
+                      <input type="file" accept="image/*" disabled={savingPhoto} style={{ display: 'none' }}
+                        onChange={e => { if (e.target.files[0]) addFinalPhoto(e.target.files[0]); e.target.value = '' }} />
+                    </label>
+                  )}
                   {viewOrderProject ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: 'var(--paper)', borderRadius: 10, border: '1px solid var(--line)' }}>
                       {viewOrderProject.photo_url && (
-                        <img src={viewOrderProject.photo_url} alt={viewOrderProject.item_name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
+                        <img src={viewOrderProject.photo_url} alt={viewOrderProject.item_name} onClick={() => setViewPhoto(viewOrderProject.photo_url)} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, flexShrink: 0, cursor: 'pointer' }} />
                       )}
                       <div style={{ flex: 1, fontSize: 13 }}>{viewOrderProject.item_name}</div>
                       <button onClick={unlinkProject} style={{ background: 'transparent', border: 'none', color: 'var(--berry)', fontSize: 12, cursor: 'pointer' }}>Unlink</button>
@@ -1592,6 +1636,12 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
             <div className={`ss-step ${stage >= 2 ? 'on' : ''}`} inert={stage < 2}><div>
             <div className="ss-field full" style={{ marginTop: 16 }}>
+              <label htmlFor="ss-message">Their text (optional)</label>
+              <textarea id="ss-message" value={form.customerMessage}
+                onChange={(e) => setForm({ ...form, customerMessage: e.target.value })}
+                placeholder="Paste what they sent you" />
+            </div>
+            <div className="ss-field full" style={{ marginTop: 16 }}>
               <label>What are we baking?</label>
               {itemRows.map((row, index) => (
                 <div key={row.uid} style={{ border: '1px solid var(--line)', borderRadius: 11, padding: 10, marginBottom: 8 }}>
@@ -1678,17 +1728,16 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                       </div>
                     )}
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer' }}>
-                      <Icon name="camera" /> Add photo
+                      <Icon name="camera" /> Add photos
                       <input
                         type="file"
                         accept="image/*"
+                        multiple
                         style={{ display: 'none' }}
                         onChange={e => {
-                          const file = e.target.files[0]
-                          if (!file) return
-                          const preview = URL.createObjectURL(file)
+                          const added = [...e.target.files].map(file => ({ preview: URL.createObjectURL(file), file }))
                           setItemRows(prev => prev.map(r => r.uid === row.uid
-                            ? { ...r, photos: [...(r.photos || []), { preview, file }] }
+                            ? { ...r, photos: [...(r.photos || []), ...added] }
                             : r
                           ))
                           e.target.value = ''
