@@ -7,18 +7,9 @@ import IconCustomers from './assets/icons/IconCustomers.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
-import { profileUrl } from './social.js'
+import { CustomerFields, NewCustomer } from './CustomerForm.jsx'
+import { BLANK_CUSTOMER, customerRow } from './customer.js'
 import { payLabel, received } from './payment.js'
-
-const BLANK = { name: '', phone: '', notes: '', favorite_items: '', allergies: '', instagram: '', facebook: '' }
-
-const COLORS = [
-  '#C8643C', '#B5394F', '#6F8C57', '#4A7FA5', '#8B5E9E',
-  '#D9982E', '#3D8C7A', '#C45B8A', '#5B7EC4', '#A06040'
-]
-
-// still saved on new customers; the avatar now uses tintFor(name) below
-const getColor = () => COLORS[Math.floor(Math.random() * COLORS.length)]
 
 // Soft garden tints: a light fill with darker initials, picked from the name so a person always gets the same one
 const TINTS = [
@@ -55,7 +46,7 @@ export default function Customers({ onNavigate, onViewProject }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
-  const [form, setForm] = useState(BLANK)
+  const [form, setForm] = useState(BLANK_CUSTOMER)
 
   useEffect(() => { loadCustomers() }, [])
 
@@ -160,32 +151,12 @@ const duplicateOrder = async (order) => {
     }
   }
 
-  const linksOk = () => {
-    const bad = ['instagram', 'facebook'].find(site => form[site].trim() && !profileUrl(site, form[site]))
-    if (bad) alert(`That ${bad === 'instagram' ? 'Instagram' : 'Facebook'} doesn't look right. Enter their username or paste the link to their profile.`)
-    return !bad
-  }
-
-  const addCustomer = async () => {
-    if (!form.name.trim() || !linksOk()) return
-    const color = getColor()
-    const { data, error } = await supabase
-      .from('customers')
-      .insert({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null, instagram: form.instagram.trim() || null, facebook: form.facebook.trim() || null, color })
-      .select().single()
-    if (error) alert("Couldn't save the customer: " + error.message)
-    else {
-      setCustomers(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)))
-      setForm(BLANK)
-      setAdding(false)
-    }
-  }
-
   const saveEdit = async () => {
-    if (!form.name.trim() || !linksOk()) return
+    const row = customerRow(form)
+    if (!row) return
     const { error } = await supabase
       .from('customers')
-      .update({ name: form.name, phone: form.phone, notes: form.notes, favorite_items: form.favorite_items, allergies: form.allergies.trim() || null, instagram: form.instagram.trim() || null, facebook: form.facebook.trim() || null })
+      .update(row)
       .eq('id', selected.id)
     if (error) alert("Couldn't save the changes: " + error.message)
     else {
@@ -233,30 +204,6 @@ const duplicateOrder = async (order) => {
     fontWeight: 600, fontSize: size * 0.33, color: tintFor(c.name).ink, flexShrink: 0
   })
 
-  const formFields = (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-      {[
-        { label: 'Name', key: 'name', placeholder: 'Maria', full: true },
-        { label: 'Phone', key: 'phone', placeholder: '555-0192' },
-        { label: 'Favorite items', key: 'favorite_items', placeholder: 'chocolate chip cookies, tres leches...' },
-        { label: 'Allergies', key: 'allergies', placeholder: 'peanuts, dairy...', full: true },
-        { label: 'Instagram', key: 'instagram', placeholder: 'username or profile link' },
-        { label: 'Facebook', key: 'facebook', placeholder: 'paste profile link' },
-        { label: 'Notes', key: 'notes', placeholder: 'preferences, delivery details...', full: true },
-      ].map(f => (
-        <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, gridColumn: f.full ? '1 / -1' : 'auto' }}>
-          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>{f.label}</label>
-          <input
-            value={form[f.key]}
-            onChange={e => setForm({ ...form, [f.key]: e.target.value })}
-            placeholder={f.placeholder}
-            style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }}
-          />
-        </div>
-      ))}
-    </div>
-  )
-
   return (
     <div style={{ fontFamily: 'var(--font-ui)', padding: '22px 16px 60px', maxWidth: 760, margin: '0 auto' }}>
 
@@ -277,10 +224,7 @@ const duplicateOrder = async (order) => {
       {adding && (
         <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 18, padding: 18, marginBottom: 24 }}>
           <h2 style={{ fontFamily: 'var(--font-title)', fontSize: 26, fontWeight: 700, margin: '0 0 14px' }}>New customer</h2>
-          {formFields}
-          <button onClick={addCustomer} className="btn-primary" style={{ marginTop: 14 }}>
-            Save customer
-          </button>
+          <NewCustomer onSaved={data => { setCustomers(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name))); setAdding(false) }} />
         </div>
       )}
 
@@ -341,7 +285,7 @@ const duplicateOrder = async (order) => {
 
                   {editing ? (
                     <>
-                      {formFields}
+                      <CustomerFields form={form} setForm={setForm} />
                       <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
                         <button onClick={saveEdit} style={{ background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 11, padding: '10px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Save</button>
                         <button onClick={() => setEditing(false)} style={{ background: 'transparent', border: '1px solid var(--line)', borderRadius: 11, padding: '10px 16px', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, cursor: 'pointer', color: 'var(--ink-soft)' }}>Cancel</button>
