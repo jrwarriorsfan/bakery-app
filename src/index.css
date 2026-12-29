@@ -74,7 +74,19 @@ button:active:not(:disabled) { transform: scale(0.97); }
 @keyframes washIn { from { opacity: 0; } }
 .sketch-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pencil 700ms var(--ease) forwards; }
 .sketch-fill { animation: washIn 400ms var(--ease) 350ms both; transition: fill 300ms var(--ease); }
+/* pop-ups: the background fades in; the empty copy that shrinks away on close (see motion.js) */
+.scrim { animation: washIn 200ms var(--ease); }
+.pop-ghost { position: fixed; z-index: 400; pointer-events: none; border-radius: 20px; background: var(--card); box-shadow: 0 8px 24px var(--shadow); }
+/* calendar: the new month slides in from the side she is heading to */
+@keyframes monthIn { from { opacity: 0; transform: translateX(var(--from)); } }
+.month-next { --from: 28px; animation: monthIn 280ms var(--ease); }
+.month-prev { --from: -28px; animation: monthIn 280ms var(--ease); }
+/* checklists: a pencil line is drawn through what is ticked */
+.strike { background: linear-gradient(currentColor, currentColor) 0 55% / 0 1.5px no-repeat; transition: background-size 280ms var(--ease); }
+.strike.on { background-size: 100% 1.5px; }
 @media (prefers-reduced-motion: reduce) {
+  .scrim, .month-next, .month-prev { animation: none; }
+  .strike { transition: none; }
   .tab-content { animation: none; }
   button:active:not(:disabled) { transform: none; }
   .draw path, .pencil-check path, .sketch-line { animation: none; stroke-dashoffset: 0; }

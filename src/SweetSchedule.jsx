@@ -10,6 +10,7 @@ import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
 import ItemPhotos from './ItemPhotos.jsx'
+import { growFrom, glide } from './motion.js'
 import { NewCustomer } from './CustomerForm.jsx'
 import { fetchItemPhotos, copyItemPhotos } from './orderPhotos.js'
 import CustomerMessage from './CustomerMessage.jsx'
@@ -132,6 +133,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [showCalendar, setShowCalendar] = useState(false)
   const [shopOrders, setShopOrders] = useState(null) // orders on the open shopping list
   const [calendarMonth, setCalendarMonth] = useState(new Date())
+  const [monthTurn, setMonthTurn] = useState('') // which way the new month slides in
   const [calendarSelectedDay, setCalendarSelectedDay] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
   const [extras, setExtras] = useState({}) // which optional fields (phone, notes, photo, supplies) are open
@@ -345,7 +347,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     if (selectedIds.length === 0) return
     const { error } = await supabase.from('orders').update({ status: 'Done' }).in('id', selectedIds)
     if (!error) {
-      setOrders(prev => prev.map(o => selectedIds.includes(o.id) ? { ...o, status: 'Done' } : o))
+      glide(() => setOrders(prev => prev.map(o => selectedIds.includes(o.id) ? { ...o, status: 'Done' } : o)))
       offerProject(orders.filter(o => selectedIds.includes(o.id)))
       setSelectedIds([])
       setSelectMode(false)
@@ -430,6 +432,13 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       days.push(new Date(year, month, d))
     }
     return days
+  }
+
+  const turnMonth = (by) => {
+    const month = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + by, 1)
+    setMonthTurn(by > 0 ? 'month-next' : 'month-prev')
+    setCalendarMonth(month)
+    if (toKey(month) < recentStart()) loadAll()
   }
 
   const ordersByDate = (date) => {
@@ -623,7 +632,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       deleteForGood(pendingDelete.current.order)
     }
     deletedIds.add(id)
-    setOrders(prev => prev.filter(o => o.id !== id))
+    glide(() => setOrders(prev => prev.filter(o => o.id !== id)))
     const timer = setTimeout(() => { pendingDelete.current = null; deleteForGood(order) }, 5000)
     pendingDelete.current = { order, timer }
     showToast('Order deleted', {
@@ -632,7 +641,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         clearTimeout(timer)
         pendingDelete.current = null
         deletedIds.delete(id)
-        setOrders(prev => [...prev, order])
+        glide(() => setOrders(prev => [...prev, order]))
         showToast('Order restored')
       },
     }, 5000)
@@ -653,7 +662,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const cycle = ['New', 'Confirmed', 'Baking', 'Done']
     const next = cycle[(cycle.indexOf(order.status) + 1) % cycle.length]
     await supabase.from('orders').update({ status: next }).eq('id', id)
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, status: next } : o))
+    glide(() => setOrders(prev => prev.map(o => o.id === id ? { ...o, status: next } : o)))
     if (next === 'Done') offerProject([order])
   }
 
@@ -877,7 +886,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const cap = capInfo(active);
     const isPast = date < today;
     return (
-      <div className="ss-day" key={date}>
+      <div className="ss-day" key={date} data-glide={`day ${date} ${items[0].status === 'Done'}`}>
         <div className="ss-day-head">
           <span className="ss-day-name">
             {fmtLong(date)}
@@ -896,6 +905,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             <div
               className={`ss-order ${o.status === "Done" ? "done" : ""}`}
               key={o.id}
+              data-glide={`order ${o.id}`}
+              data-grow
               onClick={() => selectMode ? toggleSelect(o.id) : openOrderView(o)}
             >
               {selectMode && (
@@ -1054,7 +1065,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         .ss-order .who{font-size:13px;color:var(--ink-soft);}
         .ss-order .notes{font-size:13px;color:var(--ink-soft);margin-top:3px;font-style:italic;}
         .ss-order .rowend{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:170px;}        .ss-status{font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;
-          border:none;cursor:pointer;font-family:inherit;border-radius:50px;padding:5px 11px;}
+          border:none;cursor:pointer;font-family:inherit;border-radius:50px;padding:5px 11px;
+          transition:background-color 240ms var(--ease),color 240ms var(--ease),transform 120ms var(--ease);}
         .st-New{background:#FBE6E6;color:#8E2433;} .st-Confirmed{background:#E7EEF6;color:#2D4F77;}
         .st-Baking{background:#FCF0D9;color:#8A5B12;} .st-Done{background:#EEF4E7;color:#46612F;}
         .ss-icon{border:none;background:transparent;cursor:pointer;color:var(--ink-soft);padding:6px;border-radius:8px;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;transition:background-color 150ms var(--ease),color 150ms var(--ease);}
@@ -1208,24 +1220,22 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         {shopOrders && <ShoppingList orders={shopOrders} through={fmtShort(weekEnd)} onClose={() => setShopOrders(null)} />}
 
         {showCalendar && (
-          <div onClick={() => { setShowCalendar(false); setCalendarSelectedDay(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto' }}>
+          <div className="scrim" onClick={() => { setShowCalendar(false); setCalendarSelectedDay(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 330, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div ref={growFrom} onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto', overflowX: 'hidden' }}>
               
               {/* header with month nav */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                 <button
-                  onClick={() => {
-                    const month = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1)
-                    setCalendarMonth(month)
-                    if (toKey(month) < recentStart()) loadAll()
-                  }}
+                  onClick={() => turnMonth(-1)}
+                  aria-label="Previous month"
                   style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
                 >‹</button>
-                <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 28, color: 'var(--ink)' }}>
+                <div key={`${calendarMonth}`} className={monthTurn} style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 28, color: 'var(--ink)' }}>
                   {calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
                 </div>
                 <button
-                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}
+                  onClick={() => turnMonth(1)}
+                  aria-label="Next month"
                   style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink)' }}
                 >›</button>
               </div>
@@ -1240,7 +1250,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               </div>
 
               {/* calendar grid */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+              <div key={`days ${calendarMonth}`} className={monthTurn} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
                 {getCalendarDays(calendarMonth).map((day, i) => {
                   if (!day) return <div key={i} />
                   const dayOrders = ordersByDate(day)
@@ -1304,8 +1314,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         )}
         {viewOrder && (
-          <div onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-            <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+          <div className="scrim" onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div ref={growFrom} onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
               {viewOrder.inspiration_photo_url && (
                 <img src={viewOrder.inspiration_photo_url} alt="inspiration" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: '20px 20px 0 0', cursor: 'pointer' }} onClick={() => setViewPhoto(viewOrder.inspiration_photo_url)} />
               )}
@@ -1448,7 +1458,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             </h1>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="ss-gear" onClick={() => setShowCalendar(true)}>Calendar</button>
+            <button className="ss-gear" onClick={() => { setMonthTurn(''); setShowCalendar(true) }}>Calendar</button>
             <button className="ss-gear" onClick={() => setShopOrders(orders.filter(o => o.status !== 'Done' && o.dueDate <= weekEnd))}>Shopping</button>
             {selectMode && (
               <button className="ss-gear" onClick={() => { setSelectMode(false); setSelectedIds([]) }}>Done selecting</button>
@@ -1903,7 +1913,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
             {sections.later.length > 0 && (
               <>
-                <div className="ss-section">
+                <div className="ss-section" data-glide="later">
                   <h2>Coming up</h2>
                   <span className="count">{countOf(sections.later)} {countOf(sections.later) === 1 ? 'order' : 'orders'}</span>
                 </div>
@@ -1913,7 +1923,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
             {sections.done.length > 0 && (
               <>
-                <button type="button" className="ss-section" aria-expanded={showDone || !!search} onClick={() => setShowDone(s => !s)}>
+                <button type="button" className="ss-section" data-glide="done" aria-expanded={showDone || !!search} onClick={() => setShowDone(s => !s)}>
                   <h2>Done</h2>
                   <span className="count">{countOf(sections.done)} {countOf(sections.done) === 1 ? 'order' : 'orders'} <Icon name="chevron" /></span>
                 </button>
