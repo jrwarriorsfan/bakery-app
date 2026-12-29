@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { copyItemPhotos } from './orderPhotos.js'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
 import { readPages, notDeleted } from './orders.js'
@@ -105,7 +106,7 @@ const duplicateOrder = async (order) => {
   if (error) { alert("Couldn't duplicate the order: " + error.message); return }
 
   if (order.items && order.items.length > 0) {
-    await supabase.from('order_items').insert(
+    const { data: newItems } = await supabase.from('order_items').insert(
       order.items.map(it => ({
         order_id: newOrder.id,
         item_name: it.item_name,
@@ -117,7 +118,8 @@ const duplicateOrder = async (order) => {
         flavor: it.flavor,
         notes: it.notes,
       }))
-    )
+    ).select('id')
+    if (newItems) await copyItemPhotos(order.items, newItems)
   }
 
   const { data: supplies } = await supabase.from('order_supplies').select('*').eq('order_id', order.id)

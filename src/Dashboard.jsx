@@ -11,6 +11,8 @@ import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
+import ItemPhotos from './ItemPhotos.jsx'
+import { fetchItemPhotos } from './orderPhotos.js'
 import CustomerMessage from './CustomerMessage.jsx'
 import { withTime } from './pickup.js'
 import CakeSketch from './CakeSketch.jsx'
@@ -75,6 +77,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
   const [viewPhoto, setViewPhoto] = useState(null)
   const [orderSupplies, setOrderSupplies] = useState([])
   const [cakeBuilds, setCakeBuilds] = useState({})
+  const [itemPhotos, setItemPhotos] = useState({})
   const [nextUpCake, setNextUpCake] = useState(kept.homeNextUpCake ?? null)
 
   useKeep({ orderRows, homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeAlbumPhotos: albumPhotos, homeNextUpCake: nextUpCake })
@@ -149,6 +152,8 @@ export default function Dashboard({ onNavigate, onViewProject }) {
 
   const openOrder = (o) => {
     setViewOrder(o)
+    setItemPhotos({})
+    fetchItemPhotos(o.items).then(setItemPhotos)
     loadOrderSupplies(o.id)
     loadCakeBuilds(o)
   }
@@ -368,6 +373,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
                       <span style={{ fontWeight: 600 }}>{it.quantity}× {it.item_name}</span>
                       {(it.flavor || sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
                       {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
+                      <ItemPhotos photos={itemPhotos[it.id]} onOpen={setViewPhoto} />
 
                       {build && (
                         <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>

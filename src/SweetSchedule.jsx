@@ -9,6 +9,8 @@ import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
+import ItemPhotos from './ItemPhotos.jsx'
+import { fetchItemPhotos, copyItemPhotos } from './orderPhotos.js'
 import CustomerMessage from './CustomerMessage.jsx'
 import { dialable } from './social.js'
 import { withTime } from './pickup.js'
@@ -136,9 +138,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [showDone, setShowDone] = useState(false)
   const [headMenu, setHeadMenu] = useState(false)
 
-  const [inspoFile, setInspoFile] = useState(null);
-  const [inspoPreview, setInspoPreview] = useState(null);
-  const inspoRef = useRef();
   const openOrderId = useRef(null)
   const [savingPhoto, setSavingPhoto] = useState(false)
 
@@ -304,15 +303,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setViewOrder(o)
     loadOrderSupplies(o.id)
     loadCakeBuilds(o)
-    const itemIds = o.items.map(it => it.id).filter(Boolean)
     setViewOrderItemPhotos({})
-    if (itemIds.length > 0) {
-      supabase.from('order_item_photos').select('*').in('order_item_id', itemIds).then(({ data }) => {
-        const byItem = {}
-        ;(data || []).forEach(p => { (byItem[p.order_item_id] ||= []).push(p) })
-        setViewOrderItemPhotos(byItem)
-      })
-    }
+    fetchItemPhotos(o.items).then(setViewOrderItemPhotos)
     setViewOrderProject(undefined) // not known yet, so no final photo button that could make a second project
     supabase.from('projects').select('*').eq('order_id', o.id).order('created_at').limit(1).then(({ data }) => setViewOrderProject(data?.[0] || null))
   }
@@ -333,13 +325,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       if (build) map[id] = { ...build, tiers: buildTiers }
     })
     setCakeBuilds(map)
-  }
-
-  const handleInspoChange = (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    setInspoFile(file)
-    setInspoPreview(URL.createObjectURL(file))
   }
 
   const toggleSelect = (id) => {
@@ -457,17 +442,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const validItems = itemRows.filter(r => r.item_name.trim())
     if (validItems.length === 0) return
 
-    let inspiration_photo_url = form.inspiration_photo_url || null
-    if (inspoFile) {
-      const photo = await shrinkPhoto(inspoFile)
-      const ext = photo.name.split('.').pop()
-      const fileName = `inspo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-      const { error: uploadError } = await supabase.storage.from('order-photos').upload(fileName, photo)
-      if (uploadError) { alert("Couldn't upload the photo, so the order wasn't saved. Please try again.\n\n" + uploadError.message); return }
-      const { data } = supabase.storage.from('order-photos').getPublicUrl(fileName)
-      inspiration_photo_url = data.publicUrl
-    }
-
     const orderPayload = {
       customer_name: form.customer,
       contact: form.contact,
@@ -480,7 +454,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       paid: isPaidInFull(form.price, form.amountPaid, form.paid),
       price: form.price ? Number(form.price) : null,
       amount_paid: form.amountPaid === '' || form.amountPaid == null ? null : Number(form.amountPaid),
-      inspiration_photo_url,
+      inspiration_photo_url: form.inspiration_photo_url || null,
     }
 
     let orderId = editingId
@@ -570,8 +544,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setForm(blankForm())
     setItemRows([blankItemRow()])
     setSupplyRows([{ supply_name: '', quantity: '' }])
-    setInspoFile(null)
-    setInspoPreview(null)
   }
 
   const startEdit = async (o) => {
@@ -617,8 +589,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     )
     const { data } = await supabase.from('order_supplies').select('*').eq('order_id', o.id)
     setSupplyRows(data && data.length > 0 ? data.map(s => ({ supply_name: s.supply_name, quantity: s.quantity || '' })) : [{ supply_name: '', quantity: '' }])
-    setInspoFile(null)
-    setInspoPreview(null)
     document.getElementById("ss-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
     };
 
@@ -629,8 +599,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     setForm(blankForm())
     setItemRows([blankItemRow()])
     setSupplyRows([{ supply_name: '', quantity: '' }])
-    setInspoFile(null)
-    setInspoPreview(null)
   };
 
   // the real delete, run once the undo window has passed
@@ -710,7 +678,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
     // copy items
     if (order.items.length > 0) {
-      await supabase.from('order_items').insert(
+      const { data: newItems } = await supabase.from('order_items').insert(
         order.items.map(it => ({
           order_id: newOrder.id,
           item_name: it.item_name,
@@ -722,7 +690,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           flavor: it.flavor,
           notes: it.notes,
         }))
-      )
+      ).select('id')
+      if (newItems) await copyItemPhotos(order.items, newItems)
     }
 
     // copy supplies
@@ -775,7 +744,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const extraHasData = {
     phone: !!form.contact,
     notes: !!form.notes,
-    photo: !!(inspoPreview || form.inspiration_photo_url),
     supplies: supplyRows.some(s => s.supply_name.trim()),
   }
   const extraOn = (key) => extras[key] ?? extraHasData[key]
@@ -1378,20 +1346,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                         {(it.flavor || sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
                         {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
 
-                        {/* item photo strip */}
-                        {viewOrderItemPhotos[it.id] && viewOrderItemPhotos[it.id].length > 0 && (
-                          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginTop: 8, paddingBottom: 4 }}>
-                            {viewOrderItemPhotos[it.id].map(p => (
-                              <img
-                                key={p.id}
-                                src={p.photo_url}
-                                alt="inspiration"
-                                onClick={() => setViewPhoto(p.photo_url)}
-                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid var(--line)', flexShrink: 0 }}
-                              />
-                            ))}
-                          </div>
-                        )}
+                        <ItemPhotos photos={viewOrderItemPhotos[it.id]} onOpen={setViewPhoto} />
 
                         {build && (
                           <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
@@ -1700,31 +1655,29 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
 
                   {/* photo strip */}
                   <div style={{ marginTop: 10 }}>
-                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 6 }}>Inspiration Photos</div>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 6 }}>Inspiration photos</div>
                     {row.photos && row.photos.length > 0 && (
-                      <div style={{ overflowX: 'auto', overflowY: 'visible', marginBottom: 8, paddingBottom: 4, paddingTop: 8 }}>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          {row.photos.map((photo, photoIndex) => (
-                            <div key={photoIndex} style={{ position: 'relative', flexShrink: 0, padding: 6 }}>
-                              <img
-                                src={photo.preview}
-                                alt="inspiration"
-                                onClick={() => setViewPhoto(photo.preview)}
-                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid var(--line)' }}
-                              />
-                              <button
-                                onClick={() => {
-                                  setItemRows(prev => prev.map(r => r.uid === row.uid
-                                    ? { ...r, photos: r.photos.filter((_, idx) => idx !== photoIndex) }
-                                    : r
-                                  ))
-                                }}
-                                style={{ position: 'absolute', top: -6, right: -6, background: 'var(--berry)', color: '#fff', border: 'none', borderRadius: 50, width: 18, height: 18, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
-                                aria-label="Remove photo"
-                              ><Icon name="x" size={10} /></button>
-                            </div>
-                          ))}
-                        </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                        {row.photos.map((photo, photoIndex) => (
+                          <div key={photoIndex} style={{ position: 'relative', flexShrink: 0, padding: '8px 10px 0 0' }}>
+                            <img
+                              src={photo.preview}
+                              alt="inspiration"
+                              onClick={() => setViewPhoto(photo.preview)}
+                              style={{ display: 'block', width: 80, height: 80, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid var(--line)' }}
+                            />
+                            <button
+                              onClick={() => {
+                                setItemRows(prev => prev.map(r => r.uid === row.uid
+                                  ? { ...r, photos: r.photos.filter((_, idx) => idx !== photoIndex) }
+                                  : r
+                                ))
+                              }}
+                              style={{ position: 'absolute', top: 0, right: 0, background: 'var(--berry)', color: '#fff', border: '2px solid var(--card)', borderRadius: 50, width: 32, height: 32, padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}
+                              aria-label="Remove photo"
+                            ><Icon name="x" size={16} /></button>
+                          </div>
+                        ))}
                       </div>
                     )}
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '6px 12px', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer' }}>
@@ -1872,7 +1825,6 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               {[
                 ['phone', 'phone', 'Phone'],
                 ['notes', 'notes', 'Notes'],
-                ['photo', 'camera', 'Inspiration photo'],
                 ['supplies', 'basket', 'Supplies'],
               ].map(([key, icon, label]) => (
                 <button key={key} type="button" className={`ss-chip ${extraOn(key) ? 'on' : ''}`} aria-pressed={extraOn(key)}
@@ -1900,20 +1852,14 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               </div>
             )}
 
-            {extraOn('photo') && (
+            {/* older orders have one photo on the order itself; new photos go on the items */}
+            {form.inspiration_photo_url && (
               <div className="ss-field ss-extra">
-                <label>Inspiration photo</label>
-                <button
-                  type="button"
-                  onClick={() => inspoRef.current.click()}
-                  style={{ border: '2px dashed var(--line)', borderRadius: 12, height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', background: '#fff', padding: 0, fontFamily: 'inherit', width: '100%' }}
-                >
-                  {inspoPreview || form.inspiration_photo_url
-                    ? <img src={inspoPreview || form.inspiration_photo_url} alt="Inspiration" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ink-soft)', fontSize: 13 }}><Icon name="camera" /> Add a photo from the customer</span>
-                  }
-                </button>
-                <input ref={inspoRef} type="file" accept="image/*" onChange={handleInspoChange} style={{ display: 'none' }} />
+                <label>Order photo</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <img src={form.inspiration_photo_url} alt="inspiration" onClick={() => setViewPhoto(form.inspiration_photo_url)} style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: '1px solid var(--line)' }} />
+                  <button type="button" className="ss-chip" onClick={() => setForm({ ...form, inspiration_photo_url: null })}><Icon name="x" /> Remove photo</button>
+                </div>
               </div>
             )}
 
