@@ -11,6 +11,7 @@ import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
+import { withTime } from './pickup.js'
 import CakeSketch from './CakeSketch.jsx'
 import PhotoAlbum from './PhotoAlbum.jsx'
 import { payLabel, received } from './payment.js'
@@ -101,6 +102,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
           allergies: customersRes.data?.find(c => c.id === o.customer_id)?.allergies,
           connections: customersRes.data?.find(c => c.id === o.customer_id),
           due_date: o.due_date,
+          pickup_time: o.pickup_time,
           notes: o.notes,
           status: o.status,
           paid: o.paid,
@@ -175,7 +177,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
   )
 
   const itemSummary = (order) =>
-    order.items.map(it => `${it.quantity}× ${it.item_name}`).join(', ')
+    order.items.map(it => `${it.quantity}× ${it.item_name}${it.flavor ? ` (${it.flavor})` : ''}`).join(', ')
 
   const statCard = (label, value, color) => (
     <button type="button" onClick={() => onNavigate('orders')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '12px 16px', cursor: 'pointer', flex: 1, textAlign: 'left', fontFamily: 'inherit' }}>
@@ -203,7 +205,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
     <div key={o.id} onClick={() => openOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
       <div style={{ flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>{itemSummary(o) || '—'}</div>
-        <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {fmtDate(o.due_date)}</div>
+        <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {withTime(fmtDate(o.due_date), o.pickup_time)}</div>
         <Allergy text={o.allergies} />
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -242,7 +244,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
       {nextUp && (
         <button type="button" onClick={() => openOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {relDay(nextUp.due_date)}</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {withTime(relDay(nextUp.due_date), nextUp.pickup_time)}</div>
             <div style={{ fontSize: 20, lineHeight: 1.3, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
             <div style={{ fontSize: 14, color: 'var(--ink-soft)' }}>
               for {nextUp.customer || 'a customer'} · {nextUp.status}{nextUp.price ? ` · $${Number(nextUp.price).toFixed(2)}` : ''}
@@ -348,7 +350,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
                 <button onClick={() => setViewOrder(null)} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close"><Icon name="x" size={20} /></button>
               </div>
               <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>{viewOrder.contact || ''}</div>
-              <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.due_date)}</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{withTime(fmtLong(viewOrder.due_date), viewOrder.pickup_time)}</div>
               <Allergy text={viewOrder.allergies} style={{ marginTop: 0, marginBottom: 14 }} />
               <Connections customer={viewOrder.connections} phone={viewOrder.contact || viewOrder.connections?.phone} />
 
@@ -361,7 +363,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
                   return (
                     <div key={it.id} style={{ display: 'flex', flexDirection: 'column', padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
                       <span style={{ fontWeight: 600 }}>{it.quantity}× {it.item_name}</span>
-                      {(sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
+                      {(it.flavor || sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
                       {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
 
                       {build && (

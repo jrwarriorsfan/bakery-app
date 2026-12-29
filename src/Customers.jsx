@@ -114,6 +114,7 @@ const duplicateOrder = async (order) => {
         subcategory_id: it.subcategory_id,
         option_id: it.option_id,
         cake_build_id: it.cake_build_id,
+        flavor: it.flavor,
         notes: it.notes,
       }))
     )
@@ -386,7 +387,7 @@ const duplicateOrder = async (order) => {
                               <div style={{ flex: 1 }}>
                                 <div style={{ fontWeight: 600, fontSize: 14 }}>
                                   {o.items && o.items.length > 0
-                                    ? o.items.map(it => `${it.quantity}× ${it.item_name}`).join(', ')
+                                    ? o.items.map(it => `${it.quantity}× ${it.item_name}${it.flavor ? ` (${it.flavor})` : ''}`).join(', ')
                                     : '—'}
                                 </div>
                                 <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{fmtDate(o.due_date)}</div>

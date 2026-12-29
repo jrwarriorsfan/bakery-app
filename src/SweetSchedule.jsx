@@ -10,6 +10,7 @@ import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
 import { dialable } from './social.js'
+import { withTime } from './pickup.js'
 import ShoppingList from './ShoppingList.jsx'
 import { payLabel, isPaidInFull } from './payment.js'
 import CakeSketch from './CakeSketch.jsx'
@@ -36,6 +37,7 @@ const blankItemRow = () => ({
   recipe_id: null, 
   item_name: "", 
   quantity: 1, 
+  flavor: "",
   subcategory_id: null, 
   option_id: null, 
   cake_build_id: null, 
@@ -51,6 +53,7 @@ const toOrder = (o) => ({
   contact: o.contact,
   customer_id: o.customer_id,
   dueDate: o.due_date,
+  pickupTime: o.pickup_time,
   notes: o.notes,
   status: o.status,
   paid: o.paid,
@@ -142,6 +145,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     contact: "",
     customer_id: null,
     dueDate: todayStr(),
+    pickupTime: "",
     notes: "",
     status: "New",
     paid: false,
@@ -432,6 +436,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       contact: form.contact,
       customer_id: form.customer_id || null,
       due_date: form.dueDate,
+      pickup_time: form.pickupTime || null,
       notes: form.notes,
       status: form.status || 'New',
       paid: isPaidInFull(form.price, form.amountPaid, form.paid),
@@ -501,6 +506,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         subcategory_id: r.subcategory_id || null,
         option_id: r.option_id || null,
         cake_build_id: r.cake_build_id || null,
+        flavor: r.flavor.trim() || null,
         notes: r.notes || null,
       })),
       attachItemPhotos
@@ -537,6 +543,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       contact: o.contact,
       customer_id: o.customer_id || null,
       dueDate: o.dueDate,
+      pickupTime: o.pickupTime?.slice(0, 5) || "", // the time box wants 16:30, the database gives 16:30:00
       notes: o.notes,
       status: o.status,
       paid: o.paid,
@@ -561,6 +568,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             option_id: it.option_id,
             cake_build_id: it.cake_build_id,
             cake_build_summary: it.cake_build_id ? 'Custom cake design' : null,
+            flavor: it.flavor || "",
             notes: it.notes || "",
             photos: (photoData || [])
               .filter(p => p.order_item_id === it.id)
@@ -625,10 +633,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   // opens Messages with the customer's number and a pickup note filled in
   const allergiesFor = (o) => customers.find(c => c.id === o.customer_id)?.allergies || ''
   const phoneFor = (o) => o.contact || customers.find(c => c.id === o.customer_id)?.phone || ''
-  const pickupText = (o) => {
+  const pickupText = (o, confirm = false) => {
     const first = (o.customer || '').split(' ')[0]
     const what = o.items.map(it => `${it.quantity > 1 ? it.quantity + ' ' : ''}${it.item_name}`).join(', ')
-    const body = `Hi${first ? ' ' + first : ''}, your order${what ? ` (${what})` : ''} is ready for pickup. Thank you, ${settings.bakerName || 'Baking Up Joy'}`
+    const body = `Hi${first ? ' ' + first : ''}, your order${what ? ` (${what})` : ''} is ${confirm ? `set for pickup ${withTime(fmtLong(o.dueDate), o.pickupTime)}` : 'ready for pickup'}. Thank you, ${settings.bakerName || 'Baking Up Joy'}`
     return `sms:${dialable(phoneFor(o))}?&body=${encodeURIComponent(body)}`
   }
 
@@ -676,6 +684,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           subcategory_id: it.subcategory_id,
           option_id: it.option_id,
           cake_build_id: it.cake_build_id, // reuse the same cake build, doesn't need duplicating since it's read-only history
+          flavor: it.flavor,
           notes: it.notes,
         }))
       )
@@ -746,7 +755,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     order.items.map(it => {
       const sub = subcategories.find(s => s.id === it.subcategory_id)
       const opt = subcategoryOptions.find(o => o.id === it.option_id)
-      const tag = [sub?.name, opt?.label].filter(Boolean).join(' · ')
+      const tag = [it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')
       return `${it.quantity}× ${it.item_name}${tag ? ` (${tag})` : ''}`
     }).join(', ')
 
@@ -794,7 +803,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           checkPage(2)
           doc.setFont('helvetica', 'bold')
           doc.setFontSize(11)
-          doc.text(`${o.customer || 'Unknown'}`, 18, y)
+          doc.text(withTime(o.customer || 'Unknown', o.pickupTime, ' - '), 18, y)
           y += 5
           if (allergiesFor(o).trim()) {
             const lines = doc.splitTextToSize(`ALLERGIES: ${allergiesFor(o)}`, 170)
@@ -807,7 +816,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             checkPage(1)
             const sub = subcategories.find(s => s.id === it.subcategory_id)
             const opt = subcategoryOptions.find(opt => opt.id === it.option_id)
-            const tag = [sub?.name, opt?.label].filter(Boolean).join(' · ')
+            const tag = [it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')
 
             doc.setFont('helvetica', 'normal')
             doc.setFontSize(10)
@@ -898,7 +907,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
               <div className="body">
                 <div className="item">{itemSummary(o) || "—"}</div>
                 <div className="who">
-                  {o.customer || "—"}{o.contact ? ` · ${o.contact}` : ""}
+                  {withTime(o.customer || "—", o.pickupTime, ' · ')}{o.contact ? ` · ${o.contact}` : ""}
                 </div>
                 <Allergy text={allergiesFor(o)} />
                 {o.notes && <div className="notes">{o.notes}</div>}
@@ -1304,13 +1313,20 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>
                   {viewOrder.contact || ''}
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{fmtLong(viewOrder.dueDate)}</div>
+                <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{withTime(fmtLong(viewOrder.dueDate), viewOrder.pickupTime)}</div>
                 <Allergy text={allergiesFor(viewOrder)} style={{ marginTop: 0, marginBottom: 14 }} />
                 <Connections customer={customers.find(c => c.id === viewOrder.customer_id)} phone={phoneFor(viewOrder)} />
                 {phoneFor(viewOrder) && (
-                  <a href={pickupText(viewOrder)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none', marginBottom: 16 }}>
-                    <Icon name="message" /> Text: ready for pickup
-                  </a>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+                    {viewOrder.status !== 'Done' && (
+                      <a href={pickupText(viewOrder, true)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}>
+                        <Icon name="message" /> Text: confirm pickup
+                      </a>
+                    )}
+                    <a href={pickupText(viewOrder)} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}>
+                      <Icon name="message" /> Text: ready for pickup
+                    </a>
+                  </div>
                 )}
 
                 <div style={{ marginBottom: 14 }}>
@@ -1322,7 +1338,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                     return (
                       <div key={it.id} style={{ display: 'flex', flexDirection: 'column', padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
                         <span style={{ fontWeight: 600 }}>{it.quantity}× {it.item_name}</span>
-                        {(sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
+                        {(it.flavor || sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
                         {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
 
                         {/* item photo strip */}
@@ -1620,9 +1636,15 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                     )}
                   </div>
                   <input
+                    value={row.flavor}
+                    onChange={e => updateItemRow(row.uid, { flavor: e.target.value })}
+                    placeholder="Flavor" aria-label="Flavor"
+                    style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', marginTop: 8 }}
+                  />
+                  <input
                     value={row.notes}
                     onChange={e => updateItemRow(row.uid, { notes: e.target.value })}
-                    placeholder="Notes for this item (flavor, allergy, special request...)"
+                    placeholder="Notes for this item (allergy, special request...)"
                     style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 13, border: '1px solid var(--line)', borderRadius: 9, padding: '7px 10px', outline: 'none', marginTop: 8 }}
                   />
 
@@ -1745,6 +1767,16 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 />
               </div>
               <div className="ss-field">
+                <label htmlFor="ss-time">Pickup time</label>
+                <input
+                  id="ss-time"
+                  type="time"
+                  value={form.pickupTime}
+                  onChange={(e) => setForm({ ...form, pickupTime: e.target.value })}
+                  style={{ width: '100%', boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, appearance: 'none', WebkitAppearance: 'none' }}
+                />
+              </div>
+              <div className="ss-field">
                 <label htmlFor="ss-price">Price ($)</label>
                 <input
                   id="ss-price"
@@ -1815,7 +1847,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 <label htmlFor="ss-notes">Notes</label>
                 <textarea id="ss-notes" value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Gluten free, pickup at 4pm" />
+                  placeholder="Gluten free, gift box" />
               </div>
             )}
 
