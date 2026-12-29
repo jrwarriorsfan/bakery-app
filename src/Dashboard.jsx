@@ -11,6 +11,7 @@ import IconNotes from './assets/icons/IconNotes.jsx'
 import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
+import CustomerMessage from './CustomerMessage.jsx'
 import { withTime } from './pickup.js'
 import CakeSketch from './CakeSketch.jsx'
 import PhotoAlbum from './PhotoAlbum.jsx'
@@ -103,6 +104,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
           connections: customersRes.data?.find(c => c.id === o.customer_id),
           due_date: o.due_date,
           pickup_time: o.pickup_time,
+          customer_message: o.customer_message,
           notes: o.notes,
           status: o.status,
           paid: o.paid,
@@ -353,6 +355,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
               <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{withTime(fmtLong(viewOrder.due_date), viewOrder.pickup_time)}</div>
               <Allergy text={viewOrder.allergies} style={{ marginTop: 0, marginBottom: 14 }} />
               <Connections customer={viewOrder.connections} phone={viewOrder.contact || viewOrder.connections?.phone} />
+              <CustomerMessage text={viewOrder.customer_message} />
 
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
