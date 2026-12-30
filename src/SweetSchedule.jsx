@@ -678,16 +678,18 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     if (error) { mark(!!item.done); alert("Couldn't save that tick: " + error.message) }
   }
 
-  // finishes an order from the notebook; Undo puts it back to what it was
+  // finishes an order from the notebook and marks it paid; Undo puts it back to what it was, deposit included
   const finishOrder = async (order) => {
-    const setStatus = async (status) => {
-      const { error } = await supabase.from('orders').update({ status }).eq('id', order.id)
+    const save = async (change) => {
+      const { error } = await supabase.from('orders').update(change).eq('id', order.id)
       if (error) { alert("Couldn't update the order: " + error.message); return false }
-      glide(() => setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status } : o)))
+      glide(() => setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: change.status, paid: change.paid, paidOn: change.paid_on, amountPaid: change.amount_paid } : o)))
       return true
     }
-    if (!await setStatus('Done')) return
-    showToast('Order marked done', { label: 'Undo', run: async () => { if (await setStatus(order.status)) { setShowPortfolioPrompt(false); showToast('Order is back on the list') } } }, 5000)
+    const before = { status: order.status, paid: order.paid, paid_on: order.paidOn ?? null, amount_paid: order.amountPaid ?? null }
+    const paid = order.paid ? {} : { paid: true, paid_on: todayStr(), amount_paid: order.price ?? order.amountPaid ?? null }
+    if (!await save({ ...before, ...paid, status: 'Done' })) return
+    showToast(order.paid ? 'Order marked done' : 'Paid and done', { label: 'Undo', run: async () => { if (await save(before)) { setShowPortfolioPrompt(false); showToast('Order is back on the list') } } }, 5000)
     offerProject([order])
   }
 

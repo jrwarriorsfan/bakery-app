@@ -51,7 +51,7 @@ export default function Notebook({ days, today, options, allergiesFor, onOpen, o
                   )
                 })}
                 {o.notes && <div className="nb-note">{o.notes}</div>}
-                {o.items.every(it => it.done) && <button type="button" className="btn-primary nb-finish" onClick={() => onDone(o)}>Mark order done</button>}
+                {o.items.every(it => it.done) && <button type="button" className="btn-primary nb-finish" onClick={() => onDone(o)}>{o.paid ? 'Mark order done' : 'Paid'}</button>}
               </div>
             ))}
           </div>
