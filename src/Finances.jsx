@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
-import { readPages, notDeleted } from './orders.js'
+import { readPages, forView, notDeleted } from './orders.js'
+import OrderView from './OrderView.jsx'
 import { amountPaid, received, madeOn, owed, incomeByMonth, incomeCsv } from './payment.js'
 import { saveFile } from './backup.js'
 import Icon from './Icon.jsx'
@@ -16,12 +17,27 @@ export default function Finances({ onViewOrder }) {
   const [failed, setFailed] = useState(false)
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
+  const [viewing, setViewing] = useState(null) // the open pop-up: { order, subcategories, options }
   useKeep({ financeOrders: all })
 
   useEffect(() => {
     readPages(() => supabase.from('orders').select('id, customer_name, due_date, status, paid, paid_on, price, amount_paid').order('id'))
       .then(({ data, error }) => { if (error) setFailed(true); else setAll(data) })
   }, [])
+
+  // the list holds only money details, so read the rest of the order when it's tapped
+  const openOrder = async (id) => {
+    const [order, items, subs, opts] = await Promise.all([
+      supabase.from('orders').select('*').eq('id', id).single(),
+      supabase.from('order_items').select('*').eq('order_id', id).order('id'),
+      supabase.from('subcategories').select('*'),
+      supabase.from('subcategory_options').select('*'),
+    ])
+    const customer = order.data?.customer_id ? await supabase.from('customers').select('*').eq('id', order.data.customer_id).maybeSingle() : {}
+    const error = order.error || items.error || customer.error // the customer holds allergies, so never open without them
+    if (error) { alert("Couldn't open the order: " + error.message); return }
+    setViewing({ order: forView({ ...order.data, items: items.data }, customer.data), subcategories: subs.data ?? [], options: opts.data ?? [] })
+  }
 
   const orders = (all ?? []).filter(notDeleted)
   const byDue = (a, b) => (a.due_date || '').localeCompare(b.due_date || '')
@@ -32,7 +48,7 @@ export default function Finances({ onViewOrder }) {
   const paidCount = months.reduce((n, m) => n + m.orders.length, 0)
 
   const row = (o, under, amount) => (
-    <button type="button" className="fin-row" key={o.id} onClick={() => onViewOrder(o.id)}>
+    <button type="button" className="fin-row" key={o.id} onClick={() => openOrder(o.id)}>
       <span>{o.customer_name || 'No name'}<small>{under}</small></span>
       <b>{amount}</b>
     </button>
@@ -45,6 +61,8 @@ export default function Finances({ onViewOrder }) {
         <IconFinances className="draw" style={{ width: 60, height: 60, margin: -12, flexShrink: 0 }} />
         <h1 style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 38, margin: 0, lineHeight: 0.9 }}>Finances</h1>
       </div>
+
+      {viewing && <OrderView key={viewing.order.id} {...viewing} onClose={() => setViewing(null)} onOpenInOrders={() => onViewOrder(viewing.order.id)} />}
 
       {failed && <p role="alert" className="fin-quiet" style={{ color: 'var(--berry)' }}>Couldn’t load your orders{all ? ', so these numbers may be out of date' : ''}. Check your connection and reopen the app.</p>}
       {!all ? !failed && <p className="fin-quiet">Loading…</p> : (

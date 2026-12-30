@@ -1,20 +1,15 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
-import { fetchOrders, notDeleted } from './orders.js'
+import { fetchOrders, forView, notDeleted } from './orders.js'
+import OrderView from './OrderView.jsx'
 import SectionDivider from './SectionDivider.jsx'
 import IconRecipes from './assets/icons/IconRecipes.jsx'
 import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
-import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
-import Connections from './Connections.jsx'
-import ItemPhotos from './ItemPhotos.jsx'
-import { growFrom } from './motion.js'
-import { fetchItemPhotos } from './orderPhotos.js'
-import CustomerMessage from './CustomerMessage.jsx'
 import { withTime } from './pickup.js'
 import CakeSketch from './CakeSketch.jsx'
 import PhotoAlbum from './PhotoAlbum.jsx'
@@ -34,7 +29,6 @@ const weekEnd = () => {
   return toKey(d)
 }
 const fmtDate = (s) => new Date(s + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-const fmtLong = (s) => new Date(s + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
 
 const SHORTCUTS = [
   { key: 'recipes', label: 'Recipes', icon: IconRecipes },
@@ -75,10 +69,6 @@ export default function Dashboard({ onNavigate, onViewProject }) {
   const [albumPhotos, setAlbumPhotos] = useState(kept.homeAlbumPhotos ?? [])
 
   const [viewOrder, setViewOrder] = useState(null)
-  const [viewPhoto, setViewPhoto] = useState(null)
-  const [orderSupplies, setOrderSupplies] = useState([])
-  const [cakeBuilds, setCakeBuilds] = useState({})
-  const [itemPhotos, setItemPhotos] = useState({})
   const [nextUpCake, setNextUpCake] = useState(kept.homeNextUpCake ?? null)
 
   useKeep({ orderRows, homeOrders: orders, homeSettings: settings, subcategories, subcategoryOptions, homePinnedNotes: pinnedNotes, homeAlbumPhotos: albumPhotos, homeNextUpCake: nextUpCake })
@@ -99,25 +89,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
       if (customersRes.error) alert("Couldn't load allergy info, so warnings won't show. Please refresh.\n\n" + customersRes.error.message)
 
       if (ordersRes.data) {
-        const mapped = ordersRes.data.map(o => ({
-          id: o.id,
-          customer: o.customer_name,
-          contact: o.contact,
-          customer_id: o.customer_id,
-          allergies: customersRes.data?.find(c => c.id === o.customer_id)?.allergies,
-          connections: customersRes.data?.find(c => c.id === o.customer_id),
-          due_date: o.due_date,
-          pickup_time: o.pickup_time,
-          customer_message: o.customer_message,
-          notes: o.notes,
-          status: o.status,
-          paid: o.paid,
-          paidOn: o.paid_on,
-          price: o.price,
-          amountPaid: o.amount_paid,
-          inspiration_photo_url: o.inspiration_photo_url,
-          items: o.items,
-        }))
+        const mapped = ordersRes.data.map(o => forView(o, customersRes.data?.find(c => c.id === o.customer_id)))
         setOrders(mapped)
         setOrderRows(ordersRes.data)
       }
@@ -130,35 +102,6 @@ export default function Dashboard({ onNavigate, onViewProject }) {
       setLoading(false)
     })()
   }, [])
-
-  const loadOrderSupplies = async (orderId) => {
-    const { data } = await supabase.from('order_supplies').select('*').eq('order_id', orderId)
-    if (data) setOrderSupplies(data)
-  }
-
-  const loadCakeBuilds = async (order) => {
-    const buildIds = order.items.map(it => it.cake_build_id).filter(Boolean)
-    if (buildIds.length === 0) { setCakeBuilds({}); return }
-    const [{ data: builds }, { data: tiers }] = await Promise.all([
-      supabase.from('cake_builds').select('*').in('id', buildIds),
-      supabase.from('cake_tiers').select('*').in('build_id', buildIds).order('tier_order'),
-    ])
-    const map = {}
-    buildIds.forEach(id => {
-      const build = builds?.find(b => b.id === id)
-      const buildTiers = tiers?.filter(t => t.build_id === id) || []
-      if (build) map[id] = { ...build, tiers: buildTiers }
-    })
-    setCakeBuilds(map)
-  }
-
-  const openOrder = (o) => {
-    setViewOrder(o)
-    setItemPhotos({})
-    fetchItemPhotos(o.items).then(setItemPhotos)
-    loadOrderSupplies(o.id)
-    loadCakeBuilds(o)
-  }
 
   const today = todayStr()
   const tom = tomorrow()
@@ -211,7 +154,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
   const relDay = (d) => d < today ? 'Past due' : d === today ? 'Today' : d === tom ? 'Tomorrow' : fmtDate(d)
 
   const orderRow = (o) => (
-    <div key={o.id} data-grow onClick={() => openOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
+    <div key={o.id} data-grow onClick={() => setViewOrder(o)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
       <div style={{ flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>{itemSummary(o) || '—'}</div>
         <div style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{o.customer} · {withTime(fmtDate(o.due_date), o.pickup_time)}</div>
@@ -251,7 +194,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
 
       {/* next up: the one order to think about first */}
       {nextUp && (
-        <button type="button" onClick={() => openOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 16 }}>
+        <button type="button" onClick={() => setViewOrder(nextUp)} style={{ width: '100%', textAlign: 'left', fontFamily: 'inherit', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '16px 20px', marginBottom: 16, cursor: 'pointer', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 500, color: nextUp.due_date < today ? 'var(--berry)' : 'var(--ink-soft)' }}>Next up · {withTime(relDay(nextUp.due_date), nextUp.pickup_time)}</div>
             <div style={{ fontSize: 20, lineHeight: 1.3, margin: '4px 0' }}>{itemSummary(nextUp) || 'Order'}</div>
@@ -340,88 +283,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
       </div>
 
       {/* full screen photo viewer */}
-      {viewPhoto && (
-        <div onClick={() => setViewPhoto(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.85)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'pointer' }}>
-          <img src={viewPhoto} alt="inspiration full" style={{ maxWidth: '90%', maxHeight: '90%', borderRadius: 12, objectFit: 'contain' }} />
-        </div>
-      )}
-
-      {/* order detail modal */}
-      {viewOrder && (
-        <div className="scrim" onClick={() => setViewOrder(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(47,51,41,0.6)', zIndex: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div ref={growFrom} onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
-            {viewOrder.inspiration_photo_url && (
-              <img src={viewOrder.inspiration_photo_url} alt="inspiration" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: '20px 20px 0 0', cursor: 'pointer' }} onClick={() => setViewPhoto(viewOrder.inspiration_photo_url)} />
-            )}
-            <div style={{ padding: 20 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                <div style={{ fontFamily: 'var(--font-title)', fontSize: 30, fontWeight: 700 }}>{viewOrder.customer || 'Order'}</div>
-                <button onClick={() => setViewOrder(null)} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--ink-soft)' }} aria-label="Close"><Icon name="x" size={20} /></button>
-              </div>
-              <div style={{ fontSize: 14, color: 'var(--ink-soft)', marginBottom: 4 }}>{viewOrder.contact || ''}</div>
-              <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>{withTime(fmtLong(viewOrder.due_date), viewOrder.pickup_time)}</div>
-              <Allergy text={viewOrder.allergies} style={{ marginTop: 0, marginBottom: 14 }} />
-              <Connections customer={viewOrder.connections} phone={viewOrder.contact || viewOrder.connections?.phone} />
-              <CustomerMessage text={viewOrder.customer_message} />
-
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Items</div>
-                {viewOrder.items.map(it => {
-                  const sub = subcategories.find(s => s.id === it.subcategory_id)
-                  const opt = subcategoryOptions.find(o => o.id === it.option_id)
-                  const build = it.cake_build_id ? cakeBuilds[it.cake_build_id] : null
-                  return (
-                    <div key={it.id} style={{ display: 'flex', flexDirection: 'column', padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
-                      <span style={{ fontWeight: 600 }}>{it.quantity}× {it.item_name}</span>
-                      {(it.flavor || sub || opt) && <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{[it.flavor, sub?.name, opt?.label].filter(Boolean).join(' · ')}</span>}
-                      {it.notes && <span style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic', marginTop: 2 }}>{it.notes}</span>}
-                      <ItemPhotos photos={itemPhotos[it.id]} onOpen={setViewPhoto} />
-
-                      {build && (
-                        <div style={{ marginTop: 8, background: 'var(--paper)', borderRadius: 10, padding: 10 }}>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="cake" size={14} /> Custom cake design</div>
-                          <CakeSketch tiers={build.tiers} message={build.message} toppers={build.toppers} style={{ maxWidth: 180, margin: '4px auto 10px' }} />
-                          {build.tiers.map(t => (
-                            <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
-                              <div style={{ width: 16, height: 16, borderRadius: 4, background: t.color, flexShrink: 0 }} />
-                              <span style={{ fontSize: 13 }}>Tier {t.tier_order}: {t.size || '—'}{t.flavor ? `, ${t.flavor}` : ''}</span>
-                            </div>
-                          ))}
-                          {build.toppers && <div style={{ fontSize: 13, marginTop: 6 }}><strong>Toppers:</strong> {build.toppers}</div>}
-                          {build.message && <div style={{ fontSize: 13, marginTop: 2 }}><strong>Message:</strong> "{build.message}"</div>}
-                          {build.notes && <div style={{ fontSize: 13, marginTop: 2, fontStyle: 'italic', color: 'var(--ink-soft)' }}>{build.notes}</div>}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-
-              {viewOrder.notes && (
-                <div style={{ fontSize: 14, color: 'var(--ink-soft)', fontStyle: 'italic', padding: 12, background: 'var(--paper)', borderRadius: 10, marginBottom: 14 }}>{viewOrder.notes}</div>
-              )}
-
-              {orderSupplies.length > 0 && (
-                <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', marginBottom: 8 }}>Supplies needed</div>
-                  {orderSupplies.map(s => (
-                    <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
-                      <span>{s.supply_name}</span>
-                      {s.quantity && <span style={{ color: 'var(--ink-soft)' }}>{s.quantity}</span>}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: viewOrder.paid ? '#EEF4E7' : '#F4E9D8', color: viewOrder.paid ? '#46612F' : 'var(--ink-soft)' }}>{payLabel(viewOrder)}</span>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 50, background: { New: '#FBE6E6', Confirmed: '#E7EEF6', Baking: '#FCF0D9', Done: '#EEF4E7' }[viewOrder.status], color: { New: '#8E2433', Confirmed: '#2D4F77', Baking: '#8A5B12', Done: '#46612F' }[viewOrder.status] }}>{viewOrder.status}</span>
-                {viewOrder.price && <span style={{ fontSize: 13, color: 'var(--ink-soft)', alignSelf: 'center' }}>${Number(viewOrder.price).toFixed(2)}</span>}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {viewOrder && <OrderView key={viewOrder.id} order={viewOrder} subcategories={subcategories} options={subcategoryOptions} onClose={() => setViewOrder(null)} />}
     </div>
   )
 }
