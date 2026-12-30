@@ -10,6 +10,7 @@ import Icon from './Icon.jsx'
 import Allergy from './Allergy.jsx'
 import Connections from './Connections.jsx'
 import ItemPhotos from './ItemPhotos.jsx'
+import Notebook from './Notebook.jsx'
 import { growFrom, glide } from './motion.js'
 import { NewCustomer } from './CustomerForm.jsx'
 import { fetchItemPhotos, copyItemPhotos } from './orderPhotos.js'
@@ -43,6 +44,7 @@ const blankItemRow = () => ({
   item_name: "", 
   quantity: 1, 
   flavor: "",
+  done: false,
   subcategory_id: null, 
   option_id: null, 
   cake_build_id: null, 
@@ -138,6 +140,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   const [formOpen, setFormOpen] = useState(false)
   const [extras, setExtras] = useState({}) // which optional fields (phone, notes, photo, supplies) are open
   const [showDone, setShowDone] = useState(false)
+  const [view, setView] = useState(() => { try { return localStorage.getItem('orders-view') || 'cards' } catch { return 'cards' } })
   const [headMenu, setHeadMenu] = useState(false)
 
   const openOrderId = useRef(null)
@@ -528,6 +531,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
         option_id: r.option_id || null,
         cake_build_id: r.cake_build_id || null,
         flavor: r.flavor.trim() || null,
+        done: !!r.done,
         notes: r.notes || null,
       })),
       attachItemPhotos
@@ -589,6 +593,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
             cake_build_id: it.cake_build_id,
             cake_build_summary: it.cake_build_id ? 'Custom cake design' : null,
             flavor: it.flavor || "",
+            done: !!it.done, // saving an edit makes new rows, so the tick has to come along
             notes: it.notes || "",
             photos: (photoData || [])
               .filter(p => p.order_item_id === it.id)
@@ -655,6 +660,32 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const what = o.items.map(it => `${it.quantity > 1 ? it.quantity + ' ' : ''}${it.item_name}`).join(', ')
     const body = `Hi${first ? ' ' + first : ''}, your order${what ? ` (${what})` : ''} is ${confirm ? `set for pickup ${withTime(fmtLong(o.dueDate), o.pickupTime)}` : 'ready for pickup'}. Thank you, ${settings.bakerName || 'Baking Up Joy'}`
     return `sms:${dialable(phoneFor(o))}?&body=${encodeURIComponent(body)}`
+  }
+
+  const pickView = (v) => {
+    setView(v)
+    try { localStorage.setItem('orders-view', v) } catch { /* private browsing: still works until reload */ }
+  }
+
+  // ticks an item off (or back on) right away; a failed save puts it back
+  const tickItem = async (orderId, item) => {
+    const mark = (done) => setOrders(prev => prev.map(o => o.id === orderId ? { ...o, items: o.items.map(it => it.id === item.id ? { ...it, done } : it) } : o))
+    mark(!item.done)
+    const { error } = await supabase.from('order_items').update({ done: !item.done }).eq('id', item.id)
+    if (error) { mark(!!item.done); alert("Couldn't save that tick: " + error.message) }
+  }
+
+  // finishes an order from the notebook; Undo puts it back to what it was
+  const finishOrder = async (order) => {
+    const setStatus = async (status) => {
+      const { error } = await supabase.from('orders').update({ status }).eq('id', order.id)
+      if (error) { alert("Couldn't update the order: " + error.message); return false }
+      glide(() => setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status } : o)))
+      return true
+    }
+    if (!await setStatus('Done')) return
+    showToast('Order marked done', { label: 'Undo', run: async () => { if (await setStatus(order.status)) { setShowPortfolioPrompt(false); showToast('Order is back on the list') } } }, 5000)
+    offerProject([order])
   }
 
   const cycleStatus = async (id) => {
@@ -744,6 +775,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       done: pick(o => o.status === 'Done').reverse(), // most recent first
     }
   }, [grouped, weekEnd]);
+  const shownView = selectMode ? 'cards' : view // picking orders happens on the cards
   const countOf = (groups) => groups.reduce((n, g) => n + g.items.length, 0)
 
   // ---- progressive form: each step opens once the one before it is filled ----
@@ -1097,7 +1129,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           <div className="ss-toast" role="status" style={{
             position: 'fixed', bottom: 80, left: '50%', transform: 'translateX(-50%)',
             background: 'var(--ink)', color: '#fff', borderRadius: 50, padding: toast.action ? '6px 6px 6px 20px' : '10px 20px',
-            fontSize: 13, fontWeight: 700, zIndex: 300, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 12,
+            fontSize: 13, fontWeight: 700, zIndex: 310, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 12,
             boxShadow: '0 4px 16px rgba(0,0,0,0.2)'
           }}>
             {toast.text}
@@ -1905,6 +1937,16 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
           </div>
         ) : (
           <>
+            <div className="view-switch" role="group" aria-label="Show orders as">
+              {[['cards', 'Cards'], ['notebook', 'Notebook']].map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={shownView === key} onClick={() => { pickView(key); setSelectMode(false); setSelectedIds([]) }}>{label}</button>
+              ))}
+            </div>
+            {shownView === 'notebook' ? (
+              sections.week.length + sections.later.length > 0
+                ? <Notebook days={[...sections.week, ...sections.later]} today={today} options={subcategoryOptions} allergiesFor={allergiesFor} onOpen={openOrderView} onTick={tickItem} onDone={finishOrder} />
+                : <p className="ss-quiet">Nothing left to bake</p>
+            ) : (<>
             <div className="ss-section">
               <h2>This week</h2>
               <span className="count">{countOf(sections.week)} {countOf(sections.week) === 1 ? 'order' : 'orders'}</span>
@@ -1920,6 +1962,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
                 {sections.later.map(renderDay)}
               </>
             )}
+            </>)}
 
             {sections.done.length > 0 && (
               <>
