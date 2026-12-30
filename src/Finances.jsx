@@ -42,7 +42,7 @@ export default function Finances({ onViewOrder }) {
   return (
     <div style={{ fontFamily: 'var(--font-ui)', padding: '22px 16px 60px', maxWidth: 760, margin: '0 auto', color: 'var(--ink)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-        <IconFinances className="draw" style={{ width: 48, height: 48, flexShrink: 0 }} />
+        <IconFinances className="draw" style={{ width: 60, height: 60, margin: -12, flexShrink: 0 }} />
         <h1 style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 38, margin: 0, lineHeight: 0.9 }}>Finances</h1>
       </div>
 
