@@ -10,6 +10,7 @@ const PAGES = {
   recipes: () => import('./Recipes.jsx'),
   projects: () => import('./Projects.jsx'),
   notes: () => import('./Notes.jsx'),
+  finances: () => import('./Finances.jsx'),
   cakebuilder: () => import('./CakeBuilder.jsx'),
 }
 const Dashboard = lazy(PAGES.home)
@@ -18,6 +19,7 @@ const Customers = lazy(PAGES.customers)
 const Recipes = lazy(PAGES.recipes)
 const Projects = lazy(PAGES.projects)
 const Notes = lazy(PAGES.notes)
+const Finances = lazy(PAGES.finances)
 const CakeBuilder = lazy(PAGES.cakebuilder)
 import Logo from './assets/Logo.jsx'
 import IconHome from './assets/icons/IconRecipes.jsx' // placeholder, see note below
@@ -26,13 +28,14 @@ import IconCakeBuilder from './assets/icons/IconCakeBuilder.jsx'
 import IconCustomers from './assets/icons/IconCustomers.jsx'
 import IconProjects from './assets/icons/IconProjects.jsx'
 import IconNotes from './assets/icons/IconNotes.jsx'
+import IconFinances from './assets/icons/IconFinances.jsx'
 import IconOrders from './assets/icons/IconOrders.jsx'
 import Icon from './Icon.jsx'
 import CalendarLink from './CalendarLink.jsx'
 import { downloadBackup } from './backup.js'
 
 // The open tab lives in the address (#orders), so the phone's back button and swipe-back move between tabs
-const TABS = ['home', 'orders', 'customers', 'recipes', 'cakebuilder', 'projects', 'notes']
+const TABS = ['home', 'orders', 'customers', 'recipes', 'cakebuilder', 'projects', 'notes', 'finances']
 const tabFromHash = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home'
 // a failed early download is harmless: opening the page tries again
 const preload = (t) => PAGES[t]().catch(() => {})
@@ -47,11 +50,12 @@ function App() {
   const [backingUp, setBackingUp] = useState(false)
   const [showCalendarLink, setShowCalendarLink] = useState(false)
   const settingsLabel = (t) => {
-    const labels = { home: 'Home', orders: 'Orders', customers: 'Customers', recipes: 'Recipes', cakebuilder: 'Cake Builder', projects: 'Projects', notes: 'Notes' }
+    const labels = { home: 'Home', orders: 'Orders', customers: 'Customers', recipes: 'Recipes', cakebuilder: 'Cake Builder', projects: 'Projects', notes: 'Notes', finances: 'Finances' }
     return labels[t] || ''
   }
   const [pendingOrderView, setPendingOrderView] = useState(null)
   const [pendingProjectView, setPendingProjectView] = useState(null)
+  const viewOrder = (orderId) => { setPendingOrderView(orderId); setTab('orders') }
   const viewProject = (projectId) => { setPendingProjectView(projectId); setTab('projects') }
 
   useEffect(() => {
@@ -124,6 +128,7 @@ function App() {
               { key: 'home', label: 'Home', icon: Logo },
               { key: 'orders', label: 'Orders', icon: IconOrders },
               { key: 'customers', label: 'Customers', icon: IconCustomers },
+              { key: 'finances', label: 'Finances', icon: IconFinances },
               { key: 'recipes', label: 'Recipes', icon: IconRecipes },
               { key: 'cakebuilder', label: 'Cake Builder', icon: IconCakeBuilder },
               { key: 'projects', label: 'Projects', icon: IconProjects },
@@ -194,7 +199,8 @@ function App() {
         {tab === 'home' && <div className="tab-content"><Dashboard key={tab} onNavigate={setTab} onViewProject={viewProject} /></div>}
         {tab === 'orders' && <div className="tab-content"><SweetSchedule pendingOrderView={pendingOrderView} onOrderViewed={() => setPendingOrderView(null)} /></div>}
         {tab === 'customers' && <div className="tab-content"><Customers onNavigate={setTab} onViewProject={viewProject} /></div>}
-        {tab === 'projects' && <div className="tab-content"><Projects onNavigate={setTab} onViewOrder={(orderId) => { setPendingOrderView(orderId); setTab('orders') }} pendingProjectView={pendingProjectView} onProjectViewed={() => setPendingProjectView(null)} /></div>}
+        {tab === 'projects' && <div className="tab-content"><Projects onNavigate={setTab} onViewOrder={viewOrder} pendingProjectView={pendingProjectView} onProjectViewed={() => setPendingProjectView(null)} /></div>}
+        {tab === 'finances' && <div className="tab-content"><Finances onViewOrder={viewOrder} /></div>}
         {tab === 'recipes' && <div className="tab-content"><Recipes /></div>}
         {tab === 'notes' && <div className="tab-content"><Notes /></div>}
         {tab === 'cakebuilder' && <div className="tab-content"><CakeBuilder /></div>}

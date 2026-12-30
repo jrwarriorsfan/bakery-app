@@ -18,16 +18,21 @@ async function readAll(table) {
   return data
 }
 
+// Hands the browser a file to save
+export function saveFile(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000) // iPhone Safari needs the link alive briefly
+}
+
 // Downloads one JSON file with every row. Photos stay in storage; their links are in the rows.
 export async function downloadBackup() {
   const tables = {}
   for (const t of TABLES) tables[t] = await readAll(t) // throws, so a failed table never yields a partial file
   const backup = { app: 'The Bake Book', made: new Date().toISOString(), tables }
-  const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `bake-book-backup-${new Date().toLocaleDateString('en-CA')}.json`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000) // iPhone Safari needs the link alive briefly
+  saveFile(`bake-book-backup-${new Date().toLocaleDateString('en-CA')}.json`, JSON.stringify(backup, null, 2), 'application/json')
   return Object.values(tables).reduce((n, rows) => n + rows.length, 0)
 }
