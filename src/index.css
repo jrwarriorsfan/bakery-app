@@ -111,6 +111,9 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .nb-what small { display: block; font-size: 14px; color: var(--ink-soft); }
 .nb-finish { min-height: 44px; margin-top: 10px; animation: washIn 240ms var(--ease); }
 .nb-note { padding: 8px 0; font-size: 14px; color: var(--ink-soft); font-style: italic; overflow-wrap: anywhere; }
-.view-switch { display: flex; width: fit-content; margin: 0 0 16px; padding: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 50px; }
-.view-switch button { min-height: 38px; padding: 0 18px; border: none; border-radius: 50px; background: transparent; color: var(--ink-soft); font: 600 14px var(--font-ui); cursor: pointer; }
-.view-switch button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.view-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: fit-content; margin: 0 0 16px; padding: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 50px; }
+.view-switch::before { content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 50px; background: var(--accent); transition: transform 280ms var(--ease); } /* the green that slides under the chosen side */
+.view-switch:has(button:last-child[aria-pressed="true"])::before { transform: translateX(100%); }
+.view-switch button { position: relative; min-height: 38px; padding: 0 18px; border: none; border-radius: 50px; background: transparent; color: var(--ink-soft); font: 600 14px var(--font-ui); cursor: pointer; }
+.view-switch button[aria-pressed="true"] { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .view-switch::before { transition: none; } }
