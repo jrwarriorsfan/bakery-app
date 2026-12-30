@@ -18,7 +18,7 @@ import CustomerMessage from './CustomerMessage.jsx'
 import { withTime } from './pickup.js'
 import CakeSketch from './CakeSketch.jsx'
 import PhotoAlbum from './PhotoAlbum.jsx'
-import { payLabel, received } from './payment.js'
+import { payLabel, received, madeOn } from './payment.js'
 
 const pad = (n) => String(n).padStart(2, "0")
 const toKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -112,6 +112,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
           notes: o.notes,
           status: o.status,
           paid: o.paid,
+          paidOn: o.paid_on,
           price: o.price,
           amountPaid: o.amount_paid,
           inspiration_photo_url: o.inspiration_photo_url,
@@ -172,7 +173,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
   const overdue = active.filter(o => o.due_date < today)
 
   const monthlyRevenue = orders
-    .filter(o => o.due_date?.startsWith(thisMonth))
+    .filter(o => madeOn(o)?.startsWith(thisMonth))
     .reduce((sum, o) => sum + received(o), 0)
 
   // unique customers with unpaid orders
@@ -298,7 +299,7 @@ export default function Dashboard({ onNavigate, onViewProject }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {/* revenue */}
-        <button type="button" onClick={() => onNavigate('orders')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '12px 20px', cursor: 'pointer', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', fontFamily: 'inherit', color: 'var(--ink)' }}>
+        <button type="button" onClick={() => onNavigate('finances')} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '12px 20px', cursor: 'pointer', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', fontFamily: 'inherit', color: 'var(--ink)' }}>
           <span style={{ fontSize: 14, color: 'var(--ink-soft)' }}>Paid this month</span>
           <span style={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>$<CountUp value={monthlyRevenue} format={n => n.toFixed(2)} /></span>
         </button>

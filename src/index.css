@@ -117,3 +117,28 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .view-switch button { position: relative; min-height: 38px; padding: 0 18px; border: none; border-radius: 50px; background: transparent; color: var(--ink-soft); font: 600 14px var(--font-ui); cursor: pointer; }
 .view-switch button[aria-pressed="true"] { color: #fff; }
 @media (prefers-reduced-motion: reduce) { .view-switch::before { transition: none; } }
+
+/* ---- Finances ---- */
+.fin-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 4px 10px; font-variant-numeric: tabular-nums; }
+.fin-head h2 { font: 700 30px/1 var(--font-title); margin: 0; }
+.fin-head span { font-size: 18px; font-weight: 600; }
+.fin-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; margin-bottom: 14px; }
+.fin-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; box-sizing: border-box; padding: 8px 0; background: none; border: none; color: var(--ink); font: 400 16px/1.35 var(--font-ui); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; list-style: none; }
+.fin-row::-webkit-details-marker { display: none; }
+.fin-row + .fin-row, .fin-row + details, details + details { border-top: 1px solid var(--line); }
+.fin-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fin-row small { display: block; font-size: 14px; color: var(--ink-soft); font-weight: 400; }
+.fin-row b { font-weight: 600; }
+.fin-total { cursor: default; font-size: 18px; font-weight: 600; min-height: 68px; }
+.fin-total b { font-size: 26px; color: #46612F; }
+.fin-row > svg { flex-shrink: 0; color: var(--ink-soft); transition: transform 200ms var(--ease); }
+details[open] > .fin-row > svg { transform: rotate(180deg); }
+.fin-orders { padding: 0 0 8px 14px; }
+.fin-year { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 18px; font-weight: 600; }
+.fin-year button { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }
+.fin-year button:disabled { opacity: 0.35; cursor: default; }
+.fin-save { width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: 600 15px var(--font-ui); cursor: pointer; }
+.fin-quiet { margin: 10px 4px 14px; font-size: 14px; color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) { .fin-row > svg { transition: none; } }
+.fin-year button:first-child svg { transform: rotate(90deg); }
+.fin-year button:last-child svg { transform: rotate(-90deg); }

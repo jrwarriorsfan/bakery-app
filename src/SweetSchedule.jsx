@@ -18,7 +18,7 @@ import CustomerMessage from './CustomerMessage.jsx'
 import { dialable } from './social.js'
 import { withTime } from './pickup.js'
 import ShoppingList from './ShoppingList.jsx'
-import { payLabel, isPaidInFull } from './payment.js'
+import { payLabel, isPaidInFull, paidOnFor } from './payment.js'
 import CakeSketch from './CakeSketch.jsx'
 
 // ---- helpers -------------------------------------------------------------
@@ -65,6 +65,7 @@ const toOrder = (o) => ({
   notes: o.notes,
   status: o.status,
   paid: o.paid,
+  paidOn: o.paid_on,
   price: o.price,
   amountPaid: o.amount_paid,
   inspiration_photo_url: o.inspiration_photo_url,
@@ -454,6 +455,7 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
     const validItems = itemRows.filter(r => r.item_name.trim())
     if (validItems.length === 0) return
 
+    const paid = isPaidInFull(form.price, form.amountPaid, form.paid)
     const orderPayload = {
       customer_name: form.customer,
       contact: form.contact,
@@ -463,7 +465,8 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
       customer_message: form.customerMessage.trim() || null,
       notes: form.notes,
       status: form.status || 'New',
-      paid: isPaidInFull(form.price, form.amountPaid, form.paid),
+      paid,
+      paid_on: paidOnFor(paid, orders.find(o => o.id === editingId), todayStr()),
       price: form.price ? Number(form.price) : null,
       amount_paid: form.amountPaid === '' || form.amountPaid == null ? null : Number(form.amountPaid),
       inspiration_photo_url: form.inspiration_photo_url || null,
@@ -750,10 +753,10 @@ export default function SweetSchedule({ pendingOrderView, onOrderViewed }) {
   // tap the badge: anything owed -> paid in full; paid -> back to unpaid
   const togglePaid = async (id) => {
     const order = orders.find(o => o.id === id)
-    const change = order.paid ? { paid: false, amount_paid: null } : { paid: true, amount_paid: order.price ?? null }
+    const change = order.paid ? { paid: false, paid_on: null, amount_paid: null } : { paid: true, paid_on: todayStr(), amount_paid: order.price ?? null }
     const { error } = await supabase.from('orders').update(change).eq('id', id)
     if (error) { alert("Couldn't update the payment: " + error.message); return }
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: change.paid, amountPaid: change.amount_paid } : o))
+    setOrders(prev => prev.map(o => o.id === id ? { ...o, paid: change.paid, paidOn: change.paid_on, amountPaid: change.amount_paid } : o))
   }
 
   // ---- grouping + search ----

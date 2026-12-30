@@ -17,11 +17,11 @@ export async function readPages(query) {
 export const deletedIds = new Set()
 export const notDeleted = (o) => !deletedIds.has(o.id)
 
-// Orders by due date, each with its .items: every unfinished order plus recent finished ones, or all of them
+// Orders by due date, each with its .items: every unfinished order plus finished ones recently due or paid, or all of them
 export async function fetchOrders(all = false) {
   const orders = await readPages(() => {
     const q = supabase.from('orders').select('*').order('due_date').order('id')
-    return all ? q : q.or(`status.neq.Done,status.is.null,due_date.gte.${recentStart()}`)
+    return all ? q : q.or(`status.neq.Done,status.is.null,due_date.gte.${recentStart()},paid_on.gte.${recentStart()}`)
   })
   if (orders.error) return orders
 
