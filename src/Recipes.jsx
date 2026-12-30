@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from './supabase'
 import { kept, useKeep } from './kept.js'
 import { shrinkPhoto } from './photo.js'
@@ -44,6 +44,7 @@ export default function Recipes() {
   const [search, setSearch] = useState('')
   const [showCategories, setShowCategories] = useState(false)
   const [categories, setCategories] = useState(kept.categories ?? [])
+  const [picked, setPicked] = useState(null) // category to show: null for all, 'none' for recipes without one
 
   useKeep({ recipes, categories })
 
@@ -51,11 +52,17 @@ export default function Recipes() {
     loadRecipes()
   }, [])
 
-  useEffect(() => {
-  supabase.from('categories').select('*').order('name').then(({ data }) => {
+  const loadCategories = () => supabase.from('categories').select('*').order('name').then(({ data }) => {
     if (data) setCategories(data)
   })
-}, [])
+  useEffect(() => { loadCategories() }, [])
+
+  // opening or closing the edit form changes the recipe's height, so bring its name back to the top of the screen
+  const lastEdited = useRef(null)
+  useEffect(() => {
+    document.getElementById(`recipe-${editingId ?? lastEdited.current}`)?.scrollIntoView()
+    lastEdited.current = editingId
+  }, [editingId])
 
   const loadRecipes = async () => {
     const { data, error } = await supabase.from('recipes').select('*').order('name')
@@ -73,6 +80,7 @@ export default function Recipes() {
   }
 
   const selectRecipe = (recipe) => {
+    if (editingId === recipe.id) return // a stray tap on the name must not hide unsaved changes
     if (selected?.id === recipe.id) {
       setSelected(null)
       setIngredients([])
@@ -100,7 +108,11 @@ export default function Recipes() {
     setPhotoFile(null); setPhotoPreview(null); setCardFile(null); setCardPreview(null); setAdding(false)
   }
 
+  // true when no form is open, or she agrees to drop what's in it
+  const canLeaveForm = () => !adding || confirm('Close the recipe you have open for editing? Changes you haven’t saved will be lost.')
+
   const startEdit = async (r) => {
+    if (!canLeaveForm()) return
     const { data: ings, error } = await supabase.from('recipe_ingredients').select('*').eq('recipe_id', r.id).order('ingredient_name')
     if (error) { alert("Couldn't open the recipe for editing: " + error.message); return }
     setOldIngIds(ings.map(i => i.id))
@@ -108,7 +120,7 @@ export default function Recipes() {
     setIngredientRows(ings.length ? ings.map(i => ({ id: i.id, ingredient_name: i.ingredient_name || '', quantity: i.quantity ?? '', unit: i.unit || '', unit_price: i.unit_price ?? '' })) : [BLANK_ROW])
     setEditingId(r.id); setPhotoFile(null); setPhotoPreview(r.photo_url || null)
     setCardFile(null); setCardPreview(r.card_photo_url || null)
-    setAdding(true); window.scrollTo({ top: 0, behavior: 'smooth' })
+    setAdding(true)
   }
 
   const pickPhoto = (file, setFile, setPreview) => {
@@ -159,6 +171,7 @@ export default function Recipes() {
 
     setRecipes(prev => [...prev.filter(r => r.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name)))
     if (editingId) { setSelected(data); loadIngredients(data.id) }
+    if (activeCat && !inCategory(data)) setPicked(null) // so the saved recipe never seems to vanish
     setSaving(false)
     closeForm()
   }
@@ -169,6 +182,7 @@ export default function Recipes() {
     await supabase.from('recipes').delete().eq('id', id)
     setRecipes(prev => prev.filter(r => r.id !== id))
     if (selected?.id === id) { setSelected(null); setIngredients([]) }
+    if (editingId === id) closeForm()
   }
 
   const totalCost = (ings) => {
@@ -179,7 +193,145 @@ export default function Recipes() {
     return total > 0 ? `$${total.toFixed(2)}` : null
   }
 
+  const known = id => categories.some(c => c.id === id)
+  const activeCat = picked === 'none' || known(picked) ? picked : null // a deleted category goes back to all
+  const inCategory = r => !activeCat || (activeCat === 'none' ? !known(r.category_id) : r.category_id === activeCat)
+  const matches = r => !search || r.name.toLowerCase().includes(search.toLowerCase()) || r.description?.toLowerCase().includes(search.toLowerCase())
+  const shown = recipes.filter(r => r.id === editingId || (inCategory(r) && matches(r)))
+  const chips = [[null, 'All'], ...categories.map(c => [c.id, c.name]), ...(recipes.some(r => !known(r.category_id)) ? [['none', 'No category']] : [])]
+
   const UNITS = ['g', 'kg', 'oz', 'lb', 'ml', 'l', 'tsp', 'tbsp', 'cup', 'pc', 'dozen']
+
+  // one form for both: a new recipe opens it at the top, an edit opens it inside that recipe
+  const recipeForm = (
+    <div className="recipe-form" style={{ background: 'var(--card)', padding: '18px 18px 0', ...(editingId ? { border: '1px solid var(--accent)', borderTop: 'none', borderRadius: '0 0 18px 18px' } : { border: '1px solid var(--line)', borderRadius: 18, marginBottom: 24 }) }}>
+      <h2 style={{ fontFamily: 'var(--font-title)', fontSize: 26, fontWeight: 700, margin: '0 0 14px' }}>{editingId ? 'Edit recipe' : 'New recipe'}</h2>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, gridColumn: '1 / -1' }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Recipe name</label>
+          <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Chocolate chip cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, gridColumn: '1 / -1' }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Description (optional)</label>
+          <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Classic chewy cookies with semi-sweet chocolate chips" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Category</label>
+          <select
+            value={form.category_id}
+            onChange={e => setForm({ ...form, category_id: e.target.value })}
+            style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }}
+          >
+            <option value=''>No category</option>
+            {categories.map(c => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Yield amount</label>
+          <input type="number" value={form.yield_amount} onChange={e => setForm({ ...form, yield_amount: e.target.value })} placeholder="24" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Yield unit</label>
+          <input value={form.yield_unit} onChange={e => setForm({ ...form, yield_unit: e.target.value })} placeholder="cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Oven °F</label>
+          <input type="number" inputMode="numeric" value={form.oven_temp} onChange={e => setForm({ ...form, oven_temp: e.target.value })} placeholder="350" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Prep minutes</label>
+          <input type="number" inputMode="numeric" value={form.prep_minutes} onChange={e => setForm({ ...form, prep_minutes: e.target.value })} placeholder="20" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Bake minutes</label>
+          <input type="number" inputMode="numeric" value={form.bake_minutes} onChange={e => setForm({ ...form, bake_minutes: e.target.value })} placeholder="12" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Photo</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px dashed var(--line)', borderRadius: 11, padding: '9px 12px', cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 14, overflow: 'hidden' }}>
+            {photoPreview ? <img src={photoPreview} alt="" style={{ width: 24, height: 24, borderRadius: 6, objectFit: 'cover' }} /> : <Icon name="camera" />}
+            {photoPreview ? 'Change' : 'Add photo'}
+            <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0], setPhotoFile, setPhotoPreview)} style={{ display: 'none' }} />
+          </label>
+        </div>
+      </div>
+
+      <div style={{ marginTop: 18 }}>
+        <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', display: 'block', marginBottom: 10 }}>Ingredients</label>
+        {ingredientRows.map((row, i) => (
+          <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 11, padding: 10, marginBottom: 8 }}>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+              <input
+                value={row.ingredient_name}
+                onChange={e => updateIngredientRow(i, 'ingredient_name', e.target.value)}
+                placeholder="Ingredient name (e.g. Butter)"
+                style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+              />
+              <button onClick={() => removeIngredientRow(i)} style={{ background: 'transparent', border: 'none', color: 'var(--ink-soft)', cursor: 'pointer', fontSize: 16, padding: '4px 6px', flexShrink: 0 }} aria-label="Remove ingredient"><Icon name="x" /></button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+              <input
+                type="number"
+                value={row.quantity}
+                onChange={e => updateIngredientRow(i, 'quantity', e.target.value)}
+                placeholder="Qty"
+                style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+              />
+              <select
+                value={row.unit}
+                onChange={e => updateIngredientRow(i, 'unit', e.target.value)}
+                style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', color: 'var(--ink)', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+              >
+                <option value=''>unit</option>
+                {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+              <input
+                type="number"
+                value={row.unit_price}
+                onChange={e => updateIngredientRow(i, 'unit_price', e.target.value)}
+                placeholder="$/unit"
+                style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+              />
+            </div>
+          </div>
+        ))}
+        <button onClick={addIngredientRow} style={{ background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer', marginTop: 4 }}>
+          + Add ingredient
+        </button>
+      </div>
+
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 18 }}>
+        <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Steps, one per line</label>
+        <textarea rows={6} value={form.steps} onChange={e => setForm({ ...form, steps: e.target.value })} placeholder={'Cream the butter and sugar\nBeat in the eggs and vanilla\nFold in the flour and chips'} style={{ fontFamily: 'inherit', fontSize: 15, lineHeight: 1.5, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none', resize: 'vertical' }} />
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 10 }}>
+        <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Tips and notes (optional)</label>
+        <input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Chill the dough 30 min for thicker cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
+      </div>
+
+      <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
+        <div style={{ fontFamily: 'var(--font-hand)', fontSize: 20, color: 'var(--ink)', marginBottom: 10 }}>Family cookbook</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <label htmlFor="recipe-story" style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>The story behind it (optional)</label>
+          <textarea id="recipe-story" rows={3} value={form.story} onChange={e => setForm({ ...form, story: e.target.value })} placeholder="Who made it first, and when you bake it" style={{ fontFamily: 'inherit', fontSize: 15, lineHeight: 1.5, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none', resize: 'vertical' }} />
+        </div>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: '1px dashed var(--line)', borderRadius: 11, padding: '9px 12px', marginTop: 10, cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 14 }}>
+          {cardPreview ? <img src={cardPreview} alt="" style={{ width: 32, height: 24, borderRadius: 4, objectFit: 'cover' }} /> : <Icon name="camera" />}
+          {cardPreview ? 'Change the recipe card photo' : 'Add a photo of the handwritten card'}
+          <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0], setCardFile, setCardPreview)} style={{ display: 'none' }} />
+        </label>
+      </div>
+
+      <div className="recipe-save">
+        <button type="button" onClick={closeForm} disabled={saving} className="recipe-cancel">Cancel</button>
+        <button type="button" onClick={saveRecipe} disabled={saving} className="btn-primary">{saving ? 'Saving…' : editingId ? 'Save changes' : 'Save recipe'}</button>
+      </div>
+    </div>
+  )
 
   return (
     <div style={{ fontFamily: 'var(--font-ui)', padding: '22px 16px 60px', maxWidth: 760, margin: '0 auto' }}>
@@ -189,6 +341,12 @@ export default function Recipes() {
           min-width: 0;
           box-sizing: border-box;
         }
+        .recipe-save { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: flex-end; gap: 10px; margin: 18px -18px 0; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; }
+        .recipe-save button { min-height: 44px; }
+        .recipe-cancel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0 18px; font: 600 15px var(--font-ui); color: var(--ink); cursor: pointer; }
+        .recipe-cats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .recipe-cats button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 50px; background: var(--card); color: var(--ink); font: 500 15px var(--font-ui); cursor: pointer; }
+        .recipe-cats button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
       `}</style>
 
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
@@ -204,8 +362,8 @@ export default function Recipes() {
           <button onClick={() => setShowCategories(true)} style={{ background: 'var(--card)', border: '1px solid var(--line)', color: 'var(--ink)', borderRadius: 8, padding: '10px 16px', fontFamily: 'var(--font-ui)', fontWeight: 600, fontSize: 15, lineHeight: 1.2, cursor: 'pointer' }}>
             Categories
           </button>
-          <button onClick={() => (adding ? closeForm() : setAdding(true))} className="btn-primary">
-            {adding ? 'Cancel' : '+ Add recipe'}
+          <button onClick={() => { if (adding && !editingId) closeForm(); else if (canLeaveForm()) { closeForm(); setAdding(true); window.scrollTo(0, 0) } }} className="btn-primary">
+            {adding && !editingId ? 'Cancel' : '+ Add recipe'}
           </button>
         </div>
       </div>
@@ -216,7 +374,7 @@ export default function Recipes() {
           <button aria-label="Close" style={{ position: 'absolute', top: 16, right: 16, width: 44, height: 44, borderRadius: 12, border: 'none', background: 'var(--card)', color: 'var(--ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Icon name="x" size={20} /></button>
         </div>
       )}
-      {showCategories && <Categories onClose={() => setShowCategories(false)} />}
+      {showCategories && <Categories onClose={() => { setShowCategories(false); loadCategories() }} />}
       <p style={{ fontFamily: 'var(--font-hand)', fontSize: 18, color: 'var(--ink-soft)', margin: '-40px 0 22px' }}>your tried and true favorites</p>
       <input
         value={search}
@@ -225,134 +383,13 @@ export default function Recipes() {
         style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'var(--font-ui)', fontSize: 15, fontWeight: 400, lineHeight: 1.4, border: '1px solid var(--line)', borderRadius: 12, padding: '8px 14px', outline: 'none', background: 'var(--card)', color: 'var(--ink)', marginBottom: 14 }}
       />
 
-      {adding && (
-        <div className="recipe-form" style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 18, padding: 18, marginBottom: 24 }}>
-          <h2 style={{ fontFamily: 'var(--font-title)', fontSize: 26, fontWeight: 700, margin: '0 0 14px' }}>{editingId ? 'Edit recipe' : 'New recipe'}</h2>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, gridColumn: '1 / -1' }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Recipe name</label>
-              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Chocolate chip cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, gridColumn: '1 / -1' }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Description (optional)</label>
-              <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Classic chewy cookies with semi-sweet chocolate chips" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Category</label>
-              <select
-                value={form.category_id}
-                onChange={e => setForm({ ...form, category_id: e.target.value })}
-                style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }}
-              >
-                <option value=''>No category</option>
-                {categories.map(c => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Yield amount</label>
-              <input type="number" value={form.yield_amount} onChange={e => setForm({ ...form, yield_amount: e.target.value })} placeholder="24" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Yield unit</label>
-              <input value={form.yield_unit} onChange={e => setForm({ ...form, yield_unit: e.target.value })} placeholder="cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Oven °F</label>
-              <input type="number" inputMode="numeric" value={form.oven_temp} onChange={e => setForm({ ...form, oven_temp: e.target.value })} placeholder="350" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Prep minutes</label>
-              <input type="number" inputMode="numeric" value={form.prep_minutes} onChange={e => setForm({ ...form, prep_minutes: e.target.value })} placeholder="20" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Bake minutes</label>
-              <input type="number" inputMode="numeric" value={form.bake_minutes} onChange={e => setForm({ ...form, bake_minutes: e.target.value })} placeholder="12" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Photo</label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px dashed var(--line)', borderRadius: 11, padding: '9px 12px', cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 14, overflow: 'hidden' }}>
-                {photoPreview ? <img src={photoPreview} alt="" style={{ width: 24, height: 24, borderRadius: 6, objectFit: 'cover' }} /> : <Icon name="camera" />}
-                {photoPreview ? 'Change' : 'Add photo'}
-                <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0], setPhotoFile, setPhotoPreview)} style={{ display: 'none' }} />
-              </label>
-            </div>
-          </div>
-
-          <div style={{ marginTop: 18 }}>
-            <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)', display: 'block', marginBottom: 10 }}>Ingredients</label>
-            {ingredientRows.map((row, i) => (
-              <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 11, padding: 10, marginBottom: 8 }}>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-                  <input
-                    value={row.ingredient_name}
-                    onChange={e => updateIngredientRow(i, 'ingredient_name', e.target.value)}
-                    placeholder="Ingredient name (e.g. Butter)"
-                    style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-                  />
-                  <button onClick={() => removeIngredientRow(i)} style={{ background: 'transparent', border: 'none', color: 'var(--ink-soft)', cursor: 'pointer', fontSize: 16, padding: '4px 6px', flexShrink: 0 }} aria-label="Remove ingredient"><Icon name="x" /></button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                  <input
-                    type="number"
-                    value={row.quantity}
-                    onChange={e => updateIngredientRow(i, 'quantity', e.target.value)}
-                    placeholder="Qty"
-                    style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-                  />
-                  <select
-                    value={row.unit}
-                    onChange={e => updateIngredientRow(i, 'unit', e.target.value)}
-                    style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', color: 'var(--ink)', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-                  >
-                    <option value=''>unit</option>
-                    {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-                  </select>
-                  <input
-                    type="number"
-                    value={row.unit_price}
-                    onChange={e => updateIngredientRow(i, 'unit_price', e.target.value)}
-                    placeholder="$/unit"
-                    style={{ fontFamily: 'inherit', fontSize: 14, border: '1px solid var(--line)', borderRadius: 9, padding: '8px 10px', outline: 'none', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-            ))}
-            <button onClick={addIngredientRow} style={{ background: 'transparent', border: '1px dashed var(--line)', borderRadius: 9, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, color: 'var(--ink-soft)', cursor: 'pointer', marginTop: 4 }}>
-              + Add ingredient
-            </button>
-          </div>
-
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 18 }}>
-            <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Steps, one per line</label>
-            <textarea rows={6} value={form.steps} onChange={e => setForm({ ...form, steps: e.target.value })} placeholder={'Cream the butter and sugar\nBeat in the eggs and vanilla\nFold in the flour and chips'} style={{ fontFamily: 'inherit', fontSize: 15, lineHeight: 1.5, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none', resize: 'vertical' }} />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 10 }}>
-            <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>Tips and notes (optional)</label>
-            <input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Chill the dough 30 min for thicker cookies" style={{ fontFamily: 'inherit', fontSize: 15, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none' }} />
-          </div>
-
-          <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
-            <div style={{ fontFamily: 'var(--font-hand)', fontSize: 20, color: 'var(--ink)', marginBottom: 10 }}>Family cookbook</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label htmlFor="recipe-story" style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-soft)' }}>The story behind it (optional)</label>
-              <textarea id="recipe-story" rows={3} value={form.story} onChange={e => setForm({ ...form, story: e.target.value })} placeholder="Who made it first, and when you bake it" style={{ fontFamily: 'inherit', fontSize: 15, lineHeight: 1.5, border: '1px solid var(--line)', borderRadius: 11, padding: '10px 12px', outline: 'none', resize: 'vertical' }} />
-            </div>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: '1px dashed var(--line)', borderRadius: 11, padding: '9px 12px', marginTop: 10, cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 14 }}>
-              {cardPreview ? <img src={cardPreview} alt="" style={{ width: 32, height: 24, borderRadius: 4, objectFit: 'cover' }} /> : <Icon name="camera" />}
-              {cardPreview ? 'Change the recipe card photo' : 'Add a photo of the handwritten card'}
-              <input type="file" accept="image/*" onChange={e => pickPhoto(e.target.files[0], setCardFile, setCardPreview)} style={{ display: 'none' }} />
-            </label>
-          </div>
-
-          <button onClick={saveRecipe} disabled={saving} style={{ marginTop: 18, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 11, padding: '11px 18px', fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
-            {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save recipe'}
-          </button>
+      {categories.length > 0 && (
+        <div className="recipe-cats" role="group" aria-label="Show recipes in">
+          {chips.map(([id, name]) => <button key={id ?? 'all'} type="button" aria-pressed={activeCat === id} onClick={() => setPicked(id)}>{name}</button>)}
         </div>
       )}
+
+      {adding && !editingId && recipeForm}
 
       {loading ? (
         <p style={{ color: 'var(--ink-soft)' }}>Loading…</p>
@@ -363,11 +400,16 @@ export default function Recipes() {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {recipes
-            .filter(r => !search || r.name.toLowerCase().includes(search.toLowerCase()) || r.description?.toLowerCase().includes(search.toLowerCase()))
-            .map(r => (
-            <div key={r.id}>
-              <div onClick={() => selectRecipe(r)} style={{ background: 'var(--card)', border: `1px solid ${selected?.id === r.id ? 'var(--accent)' : 'var(--line)'}`, borderRadius: selected?.id === r.id ? '18px 18px 0 0' : 18, padding: '14px 16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14 }}>
+          {shown.length === 0 && (
+            <p style={{ color: 'var(--ink-soft)', margin: '8px 4px' }}>
+              {search ? 'No recipes match that search' : 'No recipes here yet. To add one, open a recipe, tap Edit, and pick this category.'}
+            </p>
+          )}
+          {shown.map(r => {
+            const editing = editingId === r.id, open = editing || selected?.id === r.id
+            return (
+            <div key={r.id} id={`recipe-${r.id}`} style={{ scrollMarginTop: 112 }}>
+              <div onClick={() => selectRecipe(r)} style={{ background: 'var(--card)', border: `1px solid ${open ? 'var(--accent)' : 'var(--line)'}`, borderRadius: open ? '18px 18px 0 0' : 18, padding: '14px 16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14 }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 30, color: 'var(--ink)', lineHeight: 1 }}>{r.name}</div>
                   {r.description && <div style={{ fontFamily: 'var(--font-hand)', fontSize: 16, color: 'var(--ink-soft)', marginTop: 2 }}>{r.description}</div>}
@@ -376,7 +418,7 @@ export default function Recipes() {
                 <button onClick={e => { e.stopPropagation(); deleteRecipe(r.id) }} style={{ background: 'transparent', border: 'none', color: 'var(--ink-soft)', cursor: 'pointer', fontSize: 16, padding: '4px 8px', borderRadius: 8 }} aria-label="Delete recipe"><Icon name="trash" /></button>
               </div>
 
-              {selected?.id === r.id && (() => {
+              {editing ? recipeForm : open && (() => {
                 const steps = (r.steps || '').split('\n').map(t => t.trim()).filter(Boolean)
                 const meta = [r.prep_minutes && `Prep ${mins(r.prep_minutes)}`, r.bake_minutes && `Bake ${mins(r.bake_minutes)}`, r.oven_temp && `${r.oven_temp}°F`].filter(Boolean)
                 const scaled = ingredients.map(i => ({ ...i, quantity: i.quantity == null ? null : i.quantity * scale }))
@@ -463,7 +505,8 @@ export default function Recipes() {
                 )
               })()}
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>
