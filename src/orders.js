@@ -36,3 +36,24 @@ export async function fetchOrders(all = false) {
   results.flatMap(r => r.data).forEach(it => (byOrder[it.order_id] ||= []).push(it))
   return { data: orders.data.filter(notDeleted).map(o => ({ ...o, items: byOrder[o.id] || [] })), error: null }
 }
+
+// database row -> the shape Home and the order pop-up (OrderView.jsx) use
+export const forView = (o, customer) => ({
+  id: o.id,
+  customer: o.customer_name,
+  contact: o.contact,
+  customer_id: o.customer_id,
+  allergies: customer?.allergies,
+  connections: customer,
+  due_date: o.due_date,
+  pickup_time: o.pickup_time,
+  customer_message: o.customer_message,
+  notes: o.notes,
+  status: o.status,
+  paid: o.paid,
+  paidOn: o.paid_on,
+  price: o.price,
+  amountPaid: o.amount_paid,
+  inspiration_photo_url: o.inspiration_photo_url,
+  items: o.items,
+})
